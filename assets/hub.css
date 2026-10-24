@@ -125,3 +125,17 @@ footer { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; pointer-e
 #clabel { color: #8a1c1c; letter-spacing: .4em; text-transform: uppercase; margin-top: 1rem; }
 body.shake #gate { animation: gshake .4s; }
 @keyframes gshake { 20% { transform: translate(-12px, 6px); } 40% { transform: translate(10px, -8px); } 60% { transform: translate(-6px, 4px); } 80% { transform: translate(5px, -3px); } }
+
+#bolt { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#clabel { position: relative; }
+#pumpkin svg { overflow: visible; }
+#pumpkin .flick { animation: flick 2.7s infinite; }
+@keyframes flick { 0%, 100% { opacity: 1; } 8% { opacity: .78; } 10% { opacity: 1; } 43% { opacity: .85; } 46% { opacity: 1; } 71% { opacity: .7; } 73% { opacity: .98; } }
+#pumpkin .pupil { filter: drop-shadow(0 0 5px #ff2a2a); animation: eyes 3.3s infinite; }
+@keyframes eyes { 0%, 100% { fill: #e00020; } 50% { fill: #ff4040; } }
+#pumpkin .ooze { animation: ooze 3.5s ease-in infinite; transform-box: fill-box; transform-origin: top; }
+#pumpkin .ooze.o2 { animation-delay: 1.1s; } #pumpkin .ooze.o3 { animation-delay: 2.2s; }
+@keyframes ooze { 0% { transform: scaleY(.2); opacity: 0; } 30% { opacity: 1; } 80% { transform: scaleY(1.3) translateY(8px); opacity: 1; } 100% { transform: translateY(24px); opacity: 0; } }
+#pumpkin { filter: drop-shadow(0 0 40px rgba(255,90,0,.8)) drop-shadow(0 0 90px rgba(180,0,20,.35)); }
+#pumpkin:hover .glowing { opacity: 1; }
+#pumpkin:hover .pupil { filter: drop-shadow(0 0 12px #ff0000); }

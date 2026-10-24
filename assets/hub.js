@@ -169,37 +169,57 @@ const noiseTimer = setInterval(() => {
   }, 900);
 })();
 
-// Séquence déclenchée par « Jouer » : 3 · 2 · 1 · puis le hub
-function slamSound() {
+// Séquence déclenchée par « Jouer » : orage, trois éclairs, puis le hub
+function thunder(big) {
   if (typeof ctx === "undefined" || !ctx) return;
-  const t = ctx.currentTime;
-  const o = ctx.createOscillator(), g = ctx.createGain();
-  o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.4);
-  g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
-  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.7);
-  const buf = ctx.createBuffer(1, ctx.sampleRate * 0.4, ctx.sampleRate), d = buf.getChannelData(0);
-  for (let k = 0; k < d.length; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / d.length, 3);
+  const t = ctx.currentTime, len = ctx.sampleRate * (big ? 3 : 2);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let k = 0; k < len; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / len, 2);
   const n = ctx.createBufferSource(); n.buffer = buf;
-  const ng = ctx.createGain(); ng.gain.value = 0.6;
-  n.connect(ng).connect(ctx.destination); n.start(t);
+  const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.setValueAtTime(1800, t); lp.frequency.exponentialRampToValueAtTime(120, t + 1.5);
+  const g = ctx.createGain(); g.gain.value = big ? 1.1 : 0.7;
+  n.connect(lp).connect(g).connect(ctx.destination); n.start(t);
+  const o = ctx.createOscillator(), og = ctx.createGain();
+  o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(28, t + 1.2);
+  og.gain.setValueAtTime(0.8, t); og.gain.exponentialRampToValueAtTime(0.001, t + 1.6);
+  o.connect(og).connect(ctx.destination); o.start(t); o.stop(t + 1.7);
+}
+function drawBolt(cvs, x0) {
+  const g = cvs.getContext("2d"), w = cvs.width, h = cvs.height;
+  const branch = (x, y, ang, len, width) => {
+    g.beginPath(); g.moveTo(x, y);
+    for (let i = 0; i < len; i++) {
+      ang += (Math.random() - 0.5) * 0.9;
+      x += Math.sin(ang) * 18; y += Math.cos(ang) * 18;
+      g.lineTo(x, y);
+      if (Math.random() < 0.06 && width > 1.5) branch(x, y, ang + (Math.random() - 0.5) * 1.6, len - i - 5, width * 0.5);
+    }
+    g.lineWidth = width; g.stroke();
+  };
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = "#fff"; g.shadowColor = "#9db4ff"; g.shadowBlur = 30; g.lineCap = "round";
+  branch(x0, -10, 0, Math.ceil(h / 18) + 4, 6);
 }
 window.runIntro = function (done) {
-  const gate = $("gate"), num = $("cnum");
+  const gate = $("gate"), box = $("countdown"), bolt = $("bolt");
   [...gate.children].forEach((el) => { if (el.id !== "noise" && el.id !== "countdown") el.style.visibility = "hidden"; });
-  $("countdown").hidden = false;
-  const steps = ["3", "2", "1", "JOUE."];
-  let i = 0;
-  (function next() {
-    num.textContent = steps[i];
-    num.className = "hit" + (i === 3 ? " final" : "");
-    void num.offsetWidth;
-    num.classList.add("hit");
+  bolt.width = innerWidth; bolt.height = innerHeight;
+  box.hidden = false;
+  box.style.background = "#000";
+  noiseBoost = 0;
+  const flash = (x, big, after) => {
+    drawBolt(bolt, x);
+    box.style.background = big ? "#e8edff" : "#8fa0d8";
     document.body.classList.remove("shake"); void document.body.offsetWidth; document.body.classList.add("shake");
-    noiseBoost = 1; $("noise").style.opacity = 0.5;
-    setTimeout(() => { noiseBoost = 0; $("noise").style.opacity = 0.14; }, 160);
-    slamSound();
-    i++;
-    if (i < steps.length) setTimeout(next, 1000);
-    else setTimeout(done, 1300);
-  })();
+    thunder(big);
+    setTimeout(() => { bolt.getContext("2d").clearRect(0, 0, bolt.width, bolt.height); box.style.background = "#05060d"; }, 120);
+    setTimeout(() => { drawBolt(bolt, x + 8); box.style.background = "#cfd8ff"; }, 220);
+    setTimeout(() => { bolt.getContext("2d").clearRect(0, 0, bolt.width, bolt.height); box.style.background = "#000"; if (after) after(); }, 330);
+  };
+  setTimeout(() => flash(innerWidth * 0.25, false), 700);
+  setTimeout(() => flash(innerWidth * 0.7, false), 1600);
+  setTimeout(() => {
+    $("clabel").textContent = "Le jeu t'attend.";
+    flash(innerWidth * 0.5, true, () => setTimeout(done, 500));
+  }, 2500);
 };

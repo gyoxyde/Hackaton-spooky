@@ -23,8 +23,8 @@
     <div class="eyes-watch" id="watch"><i></i><i></i></div>
 
     <div id="countdown" hidden>
-      <div id="cnum">3</div>
-      <div id="clabel">Le jeu commence</div>
+      <canvas id="bolt"></canvas>
+      <div id="clabel">L'orage approche…</div>
     </div>
   </div>
 
@@ -46,34 +46,87 @@
 
       <div id="pumpkin" title="Ne la touche pas...">
         <div id="bubble">Ne me touche pas…</div>
-        <svg viewBox="0 0 200 200" width="200" height="200">
+        <svg viewBox="0 0 300 290" width="300" height="290">
           <defs>
-            <radialGradient id="skin" cx="50%" cy="40%" r="65%">
-              <stop offset="0" stop-color="#ff9a2e"/>
-              <stop offset="0.6" stop-color="#e8590c"/>
-              <stop offset="1" stop-color="#8a2a00"/>
+            <linearGradient id="lobe" x1="0" x2="1">
+              <stop offset="0" stop-color="#4a1400"/><stop offset=".22" stop-color="#b8420a"/>
+              <stop offset=".5" stop-color="#ff8a1f"/><stop offset=".78" stop-color="#b8420a"/><stop offset="1" stop-color="#3d1000"/>
+            </linearGradient>
+            <radialGradient id="shade" cx="50%" cy="38%" r="70%">
+              <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".7" stop-color="#1a0500" stop-opacity=".25"/><stop offset="1" stop-color="#0a0200" stop-opacity=".75"/>
             </radialGradient>
-            <filter id="glowf"><feGaussianBlur stdDeviation="4"/></filter>
+            <radialGradient id="fire" cx="50%" cy="50%" r="60%">
+              <stop offset="0" stop-color="#fffbd0"/><stop offset=".45" stop-color="#ffc42e"/><stop offset=".85" stop-color="#ff6a00"/><stop offset="1" stop-color="#c22d00"/>
+            </radialGradient>
+            <linearGradient id="stem" x1="0" x2="1">
+              <stop offset="0" stop-color="#2d3512"/><stop offset=".5" stop-color="#6b5a28"/><stop offset="1" stop-color="#2a2410"/>
+            </linearGradient>
+            <filter id="blur8"><feGaussianBlur stdDeviation="9"/></filter>
+            <filter id="blur3"><feGaussianBlur stdDeviation="3"/></filter>
+            <filter id="grain" x="0" y="0" width="100%" height="100%">
+              <feTurbulence type="fractalNoise" baseFrequency=".9 .05" numOctaves="3" seed="7"/>
+              <feColorMatrix type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1.1 -.35"/>
+            </filter>
+            <clipPath id="body"><ellipse cx="68" cy="170" rx="44" ry="84"/><ellipse cx="232" cy="170" rx="44" ry="84"/><ellipse cx="108" cy="170" rx="54" ry="96"/><ellipse cx="192" cy="170" rx="54" ry="96"/><ellipse cx="150" cy="170" rx="58" ry="102"/></clipPath>
+            <clipPath id="clipL"><path d="M68 120 L134 150 L118 172 L96 162 L74 142Z"/></clipPath>
+            <clipPath id="clipR"><path d="M232 120 L166 150 L182 172 L204 162 L226 142Z"/></clipPath>
           </defs>
-          <ellipse cx="100" cy="115" rx="85" ry="70" fill="url(#skin)"/>
-          <ellipse cx="58" cy="115" rx="34" ry="68" fill="#b33a00" opacity=".45"/>
-          <ellipse cx="142" cy="115" rx="34" ry="68" fill="#b33a00" opacity=".45"/>
-          <path d="M92 52 Q96 22 118 18 Q108 30 108 52Z" fill="#37803a"/>
-          <g class="glowing" filter="url(#glowf)" fill="#ffe066" opacity=".9">
-            <polygon points="48,88 88,98 56,124"/>
-            <polygon points="152,88 112,98 144,124"/>
-            <path d="M42 138 L64 162 L80 140 L100 168 L120 140 L136 162 L158 138 L142 178 L100 188 L58 178Z"/>
+
+          <ellipse cx="150" cy="276" rx="105" ry="10" fill="#000" opacity=".55"/>
+
+          <!-- corps en lobes -->
+          <g>
+            <ellipse cx="68" cy="170" rx="44" ry="84" fill="url(#lobe)"/>
+            <ellipse cx="232" cy="170" rx="44" ry="84" fill="url(#lobe)"/>
+            <ellipse cx="108" cy="170" rx="54" ry="96" fill="url(#lobe)" stroke="#3a0e00" stroke-width="2"/>
+            <ellipse cx="192" cy="170" rx="54" ry="96" fill="url(#lobe)" stroke="#3a0e00" stroke-width="2"/>
+            <ellipse cx="150" cy="170" rx="58" ry="102" fill="url(#lobe)" stroke="#3a0e00" stroke-width="2"/>
+            <g clip-path="url(#body)">
+              <rect width="300" height="290" filter="url(#grain)" opacity=".5"/>
+              <rect width="300" height="290" fill="url(#shade)"/>
+              <path d="M96 84 q-10 6 -6 20 M214 96 q12 8 6 22 M40 200 q10 4 8 20 M262 196 q-10 8 -6 22" stroke="#2a0a00" stroke-width="2.5" fill="none" opacity=".6"/>
+              <circle cx="58" cy="238" r="9" fill="#2b0d00" opacity=".35"/><circle cx="240" cy="108" r="6" fill="#2b0d00" opacity=".35"/>
+              <ellipse cx="118" cy="95" rx="22" ry="9" fill="#fff" opacity=".13" transform="rotate(-20 118 95)"/>
+            </g>
           </g>
-          <g id="eyes" fill="#fff3a0">
-            <polygon points="50,90 86,99 58,121"/>
-            <polygon points="150,90 114,99 142,121"/>
+
+          <!-- tige tordue -->
+          <path d="M132 76 Q124 44 144 30 Q166 20 178 38 Q160 36 160 54 Q166 68 168 78 Z" fill="url(#stem)" stroke="#1a1606" stroke-width="2"/>
+          <path d="M170 40 Q198 34 200 58 Q202 70 190 70" stroke="#4d8f2a" stroke-width="4" fill="none" stroke-linecap="round"/>
+
+          <!-- lueur interne qui déborde -->
+          <g class="glowing" filter="url(#blur8)" fill="#ff9a1a" opacity=".95">
+            <path d="M68 120 L134 150 L118 172 L96 162 L74 142Z"/>
+            <path d="M232 120 L166 150 L182 172 L204 162 L226 142Z"/>
+            <path d="M150 168 L136 200 L164 200Z"/>
+            <path d="M58 204 L84 198 L98 224 L113 208 L128 234 L144 214 L156 214 L172 234 L187 208 L202 224 L216 198 L242 204 Q236 254 200 266 Q150 280 100 266 Q64 254 58 204Z"/>
           </g>
-          <g id="pupils" fill="#b3001b">
-            <circle cx="66" cy="104" r="6"/>
-            <circle cx="134" cy="104" r="6"/>
+
+          <!-- visage sculpté -->
+          <g class="flick" stroke="#2a0800" stroke-width="3" stroke-linejoin="round" fill="url(#fire)">
+            <path d="M68 120 L134 150 L118 172 L96 162 L74 142Z"/>
+            <path d="M232 120 L166 150 L182 172 L204 162 L226 142Z"/>
+            <path d="M150 168 L136 200 L164 200Z"/>
+            <path d="M58 204 L84 198 L98 224 L113 208 L128 234 L144 214 L156 214 L172 234 L187 208 L202 224 L216 198 L242 204 Q236 254 200 266 Q150 280 100 266 Q64 254 58 204Z"/>
           </g>
-          <path d="M44 140 L65 160 L80 142 L100 166 L120 142 L135 160 L156 140 L141 176 L100 186 L59 176Z" fill="#fff3a0"/>
-          <path d="M70 150 L72 175 M100 160 L100 186 M130 150 L128 175" stroke="#8a2a00" stroke-width="5"/>
+          <!-- dents du bas -->
+          <g fill="#c8480a" stroke="#2a0800" stroke-width="2.5" stroke-linejoin="round">
+            <path d="M82 252 L92 232 L104 258Z"/><path d="M108 262 L122 238 L134 268Z"/>
+            <path d="M140 270 L150 246 L160 270Z"/><path d="M166 268 L178 238 L192 262Z"/><path d="M196 258 L208 232 L218 252Z"/>
+          </g>
+
+          <!-- yeux rouges qui suivent le curseur -->
+          <g id="pupils">
+            <g clip-path="url(#clipL)"><circle cx="108" cy="152" r="14" fill="#e00020" class="pupil"/><ellipse cx="108" cy="152" rx="3.5" ry="11" fill="#000"/></g>
+            <g clip-path="url(#clipR)"><circle cx="192" cy="152" r="14" fill="#e00020" class="pupil"/><ellipse cx="192" cy="152" rx="3.5" ry="11" fill="#000"/></g>
+          </g>
+
+          <!-- suintement -->
+          <g fill="#7a0010">
+            <path class="ooze" d="M92 226 q-4 14 0 22 q5 -8 0 -22Z"/>
+            <path class="ooze o2" d="M208 224 q-4 16 0 26 q5 -10 0 -26Z"/>
+            <path class="ooze o3" d="M140 262 q-3 12 0 18 q4 -6 0 -18Z"/>
+          </g>
         </svg>
       </div>
     </section>
@@ -81,8 +134,8 @@
     <section class="games" id="games">
       <a class="card live" href="games/pumpkin-hunt/host.html">
         <span class="tag">1–4 JOUEURS · 📱 QR CODE</span>
-        <h2>Pumpkin Hunt</h2>
-        <p>Ton téléphone devient la manette. Ramasse les bonbons, fuis la citrouille maléfique. Elle accélère. Toi non.</p>
+        <h2>LIVE OR DIE</h2>
+        <p>Enfermés dans une pièce piégée. Trouve les clés avant le compte à rebours, fuis Billy. Ton téléphone est la manette.</p>
         <span class="play">JOUER →</span>
       </a>
       <div class="card locked"><span class="tag">VERROUILLÉ</span><h2>???</h2><p>Le jeu d'un autre prisonnier…</p><span class="play">🔒 bientôt</span></div>
