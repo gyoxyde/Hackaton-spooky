@@ -35,7 +35,10 @@ function startMusic() {
   }, 900);
 }
 
+let screamed = false;
 function screamer() {
+  if (screamed) return;
+  screamed = true;
   const c = document.getElementById("scream");
   c.hidden = false;
   c.width = innerWidth; c.height = innerHeight;
@@ -79,7 +82,7 @@ function screamer() {
     g.beginPath(); g.arc(cx - r * 0.3, cy - r * 0.2, r * 0.05, 0, 7); g.fill();
     g.beginPath(); g.arc(cx + r * 0.3, cy - r * 0.2, r * 0.05, 0, 7); g.fill();
     g.restore();
-    if (++frames < 90) requestAnimationFrame(draw);
+    if (++frames < 60) requestAnimationFrame(draw);
     else c.hidden = true;
   })();
 }
@@ -99,6 +102,4 @@ document.addEventListener("DOMContentLoaded", () => {
     master.gain.value = musicOn ? 0.25 : 0;
     e.target.textContent = musicOn ? "🔊" : "🔇";
   };
-  // Clic sur la citrouille = screamer immédiat
-  document.getElementById("pumpkin").onclick = screamer;
 });
