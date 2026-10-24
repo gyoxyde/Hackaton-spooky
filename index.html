@@ -5,45 +5,94 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Spooky Hub</title>
   <link rel="stylesheet" href="assets/style.css">
+  <link rel="stylesheet" href="assets/hub.css">
 </head>
 <body>
+  <canvas id="fx"></canvas>
+  <div id="lightning"></div>
+  <div id="dark"></div>
+  <div id="crt"></div>
+
   <div id="gate">
-    <h1>SPOOKY HUB</h1>
-    <p class="saw">« Je veux jouer à un jeu... »</p>
-    <button id="enter">Entrer</button>
+    <p class="tape">▶ ENREGISTREMENT 01 — NE PAS ÉTEINDRE</p>
+    <h1 class="glitch" data-text="SPOOKY HUB">SPOOKY HUB</h1>
+    <p class="saw">« Bonjour. Je veux jouer à un jeu. »</p>
+    <button id="enter" class="cta">Entrer</button>
+    <p class="hint">🔊 Active le son pour l'expérience complète</p>
   </div>
 
   <main id="hub" hidden>
+    <div id="drips"></div>
+
     <header>
-      <h1>🎃 SPOOKY HUB</h1>
+      <div class="clock" title="Temps passé dans le hub">
+        <span class="rec">●</span> <span id="timer">00:00</span>
+      </div>
       <button id="mute" title="Musique">🔊</button>
     </header>
 
-    <div id="pumpkin" title="Ne la touche pas...">
-      <svg viewBox="0 0 200 200" width="180" height="180">
-        <ellipse cx="100" cy="115" rx="85" ry="70" fill="#e8590c"/>
-        <ellipse cx="60" cy="115" rx="35" ry="68" fill="#d9480f" opacity=".6"/>
-        <ellipse cx="140" cy="115" rx="35" ry="68" fill="#d9480f" opacity=".6"/>
-        <rect x="92" y="30" width="16" height="28" rx="4" fill="#2b8a3e"/>
-        <polygon points="50,90 85,100 55,120" fill="#ffd43b" class="eye"/>
-        <polygon points="150,90 115,100 145,120" fill="#ffd43b" class="eye"/>
-        <path d="M45 140 L65 160 L80 142 L100 165 L120 142 L135 160 L155 140 L140 175 L100 185 L60 175 Z" fill="#ffd43b" class="eye"/>
-      </svg>
-    </div>
+    <div id="moon"></div>
 
-    <p class="saw">Veux-tu jouer à un jeu ?</p>
+    <section class="hero">
+      <h1 class="glitch big" data-text="SPOOKY HUB">SPOOKY HUB</h1>
+      <p id="type" class="saw typing"></p>
 
-    <section class="games">
-      <a class="card" href="games/pumpkin-hunt/host.html">
-        <h2>Pumpkin Hunt</h2>
-        <p>1 à 4 joueurs. Lance sur l'ordi, scanne le QR code, joue avec ton téléphone.</p>
-      </a>
-      <div class="card soon"><h2>???</h2><p>Jeu de l'équipe — bientôt</p></div>
-      <div class="card soon"><h2>???</h2><p>Jeu de l'équipe — bientôt</p></div>
+      <div id="pumpkin" title="Ne la touche pas...">
+        <div id="bubble">Ne me touche pas…</div>
+        <svg viewBox="0 0 200 200" width="200" height="200">
+          <defs>
+            <radialGradient id="skin" cx="50%" cy="40%" r="65%">
+              <stop offset="0" stop-color="#ff9a2e"/>
+              <stop offset="0.6" stop-color="#e8590c"/>
+              <stop offset="1" stop-color="#8a2a00"/>
+            </radialGradient>
+            <filter id="glowf"><feGaussianBlur stdDeviation="4"/></filter>
+          </defs>
+          <ellipse cx="100" cy="115" rx="85" ry="70" fill="url(#skin)"/>
+          <ellipse cx="58" cy="115" rx="34" ry="68" fill="#b33a00" opacity=".45"/>
+          <ellipse cx="142" cy="115" rx="34" ry="68" fill="#b33a00" opacity=".45"/>
+          <path d="M92 52 Q96 22 118 18 Q108 30 108 52Z" fill="#37803a"/>
+          <g class="glowing" filter="url(#glowf)" fill="#ffe066" opacity=".9">
+            <polygon points="48,88 88,98 56,124"/>
+            <polygon points="152,88 112,98 144,124"/>
+            <path d="M42 138 L64 162 L80 140 L100 168 L120 140 L136 162 L158 138 L142 178 L100 188 L58 178Z"/>
+          </g>
+          <g id="eyes" fill="#fff3a0">
+            <polygon points="50,90 86,99 58,121"/>
+            <polygon points="150,90 114,99 142,121"/>
+          </g>
+          <g id="pupils" fill="#b3001b">
+            <circle cx="66" cy="104" r="6"/>
+            <circle cx="134" cy="104" r="6"/>
+          </g>
+          <path d="M44 140 L65 160 L80 142 L100 166 L120 142 L135 160 L156 140 L141 176 L100 186 L59 176Z" fill="#fff3a0"/>
+          <path d="M70 150 L72 175 M100 160 L100 186 M130 150 L128 175" stroke="#8a2a00" stroke-width="5"/>
+        </svg>
+      </div>
     </section>
+
+    <section class="games" id="games">
+      <a class="card live" href="games/pumpkin-hunt/host.html">
+        <span class="tag">1–4 JOUEURS · 📱 QR CODE</span>
+        <h2>Pumpkin Hunt</h2>
+        <p>Ton téléphone devient la manette. Ramasse les bonbons, fuis la citrouille maléfique. Elle accélère. Toi non.</p>
+        <span class="play">JOUER →</span>
+      </a>
+      <div class="card locked"><span class="tag">VERROUILLÉ</span><h2>???</h2><p>Le jeu d'un autre prisonnier…</p><span class="play">🔒 bientôt</span></div>
+      <div class="card locked"><span class="tag">VERROUILLÉ</span><h2>???</h2><p>Le jeu d'un autre prisonnier…</p><span class="play">🔒 bientôt</span></div>
+      <div class="card locked"><span class="tag">VERROUILLÉ</span><h2>???</h2><p>Le jeu d'un autre prisonnier…</p><span class="play">🔒 bientôt</span></div>
+    </section>
+
+    <footer>
+      <svg class="graves" viewBox="0 0 1200 160" preserveAspectRatio="none">
+        <path fill="#05030a" d="M0 160V120h60V95q18-22 36 0v25h70v-55h-14v-14h14V40h14v16h14v14h-14v50h120V100q22-26 44 0v20h90V80h-12V68h12V52h12v16h12v12h-12v40h140V90h-8l8-28 8 28h-8v30h110V98q20-24 40 0v22h120V70q-10-6-6-22 8-14 22-10 4-16 14-14 4 14 18 14 12 4 14 20-4 12-14 18v44h90V96q16-20 32 0v24h110V82h-14V70h14V54h14v16h14v12h-14v38h118V104q18-24 36 0v16h80V160Z"/>
+      </svg>
+      <p class="foot">Hackathon Spooky · fait par une équipe de 5 prisonniers</p>
+    </footer>
   </main>
 
   <canvas id="scream" hidden></canvas>
   <script src="assets/spooky.js"></script>
+  <script src="assets/hub.js"></script>
 </body>
 </html>
