@@ -2,19 +2,56 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-  <title>Manette - Pumpkin Hunt</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#050403">
+  <title>Manette - LIVE OR DIE</title>
   <link rel="stylesheet" href="../../assets/style.css">
-  <style>
-    body { touch-action: none; overflow: hidden; user-select: none; }
-    #status { padding: 1rem; font-size: 1.2rem; }
-    #stick { width: 240px; height: 240px; border-radius: 50%; border: 3px solid var(--orange); margin: 2rem auto; position: relative; }
-    #knob { width: 90px; height: 90px; border-radius: 50%; background: var(--orange); position: absolute; left: 75px; top: 75px; }
-  </style>
+  <link rel="stylesheet" href="pad.css">
 </head>
 <body>
-  <div id="status">Connexion...</div>
-  <div id="stick"><div id="knob"></div></div>
+  <div id="app">
+    <header id="top">
+      <div id="who"><span id="dot"></span><span id="name">Connexion...</span></div>
+      <div id="clock" aria-label="Temps restant">--:--</div>
+      <div id="room">SALLE -</div>
+    </header>
+
+    <section id="stats">
+      <div id="hearts"></div>
+      <div id="score">0</div>
+      <div id="mult" hidden>x1</div>
+      <div id="key" hidden>CLÉ</div>
+    </section>
+    <div id="pwWrap" hidden><span id="pwName"></span><div id="pwBar"><i id="pwFill"></i></div></div>
+    <div id="sub"></div>
+
+    <main id="zone">
+      <div id="base"><div id="knob"></div></div>
+      <div id="hint">Pose le pouce ici pour bouger</div>
+    </main>
+    <button id="trapBtn" hidden>PIÈGE <b id="trapN">0</b></button>
+
+    <div id="msg" class="overlay" hidden></div>
+
+    <div id="dead" class="overlay" hidden>
+      <h2>TU ES MORT</h2>
+      <p id="deadBy"></p>
+      <div id="revRing"><i id="revFill"></i></div>
+      <p class="small">Un survivant peut te ressusciter en restant à côté de toi.</p>
+    </div>
+
+    <div id="over" class="overlay" hidden>
+      <h2>GAME OVER</h2>
+      <p id="quote"></p>
+      <p id="rank"></p>
+      <p id="finalScore"></p>
+      <p id="best"></p>
+      <button id="replay">Rejouer</button>
+      <p id="ready" class="small"></p>
+    </div>
+
+    <div id="count" class="overlay" hidden><span id="countN">3</span></div>
+  </div>
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script src="pad.js"></script>

@@ -1,41 +1,132 @@
+// Manette téléphone : joystick flottant, état en temps réel envoyé par l'ordinateur.
+const $ = (id) => document.getElementById(id);
 const room = new URLSearchParams(location.search).get("room");
-const status = document.getElementById("status");
-const stick = document.getElementById("stick");
-const knob = document.getElementById("knob");
+let token;
+try { token = sessionStorage.getItem("liveordie.token"); } catch (e) {}
+if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); try { sessionStorage.setItem("liveordie.token", token); } catch (e) {} }
 
-const peer = new Peer();
-let conn;
+let peer, conn, ph = "lobby", wasAlive = true, gone = false, retry = 0;
+let ix = 0, iy = 0, sentAt = 0;
+const vib = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+const show = (id, on) => { $(id).hidden = !on; };
 
-peer.on("open", () => {
-  conn = peer.connect("spookyhunt-" + room, { reliable: false });
-  conn.on("open", () => (status.textContent = "Connecté ! En attente du lancement..."));
-  conn.on("data", (m) => {
-    if (m.type === "hello") { status.style.color = m.color; status.textContent = m.name + " — prêt !"; }
-    if (m.type === "start") status.textContent = "Fuis la citrouille !";
-    if (m.type === "hurt") { navigator.vibrate?.(300); status.textContent = "Aïe ! ❤ x" + m.lives; }
-    if (m.type === "over") status.textContent = "Game over";
-  });
-  conn.on("close", () => (status.textContent = "Déconnecté"));
-});
-peer.on("error", () => (status.textContent = "Salle introuvable"));
+function setMsg(html, withBtn) {
+  $("msg").innerHTML = html + (withBtn ? '<button id="retryBtn">Réessayer</button>' : "");
+  show("msg", true);
+  if (withBtn) $("retryBtn").onclick = () => location.reload();
+}
 
+function connect() {
+  if (!room) { setMsg("<h2>SALLE INTROUVABLE</h2><p class='small'>Scanne le QR code affiché sur l'écran.</p>"); return; }
+  peer = new Peer();
+  peer.on("open", () => link());
+  peer.on("error", () => { if (!conn || !conn.open) setMsg("<h2>SALLE INTROUVABLE</h2><p class='small'>Vérifie que la partie est ouverte sur l'ordinateur.</p>", true); });
+  peer.on("disconnected", () => { try { peer.reconnect(); } catch (e) {} });
+}
+function link() {
+  conn = peer.connect("liveordie-" + room, { reliable: false });
+  conn.on("open", () => { retry = 0; show("msg", false); conn.send({ type: "join", token }); });
+  conn.on("data", onData);
+  conn.on("close", () => { if (gone) return; setMsg("<h2>DÉCONNECTÉ</h2><p class='small'>Reconnexion...</p>"); if (retry++ < 15) setTimeout(() => { if (peer && !peer.destroyed) link(); }, 2000); else setMsg("<h2>DÉCONNECTÉ</h2>", true); });
+}
+
+function setColor(c) { document.documentElement.style.setProperty("--pc", c); }
+function hearts(n) {
+  const max = Math.max(3, n); let s = "";
+  for (let i = 0; i < max; i++) s += `<span class="${i < n ? "" : "lost"}">&#10084;</span>`;
+  $("hearts").innerHTML = s;
+}
+const PW = { speed: "ADRÉNALINE", slow: "BILLY RALENTI", life: "SOIGNÉ", trap: "PIÈGE" };
+const fmt = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+
+function onData(m) {
+  if (!m || !m.type) return;
+  if (m.type === "hello") { setColor(m.color); $("name").textContent = m.name; show("msg", false); }
+  else if (m.type === "full") { gone = true; setMsg("<h2>SALLE PLEINE</h2><p class='small'>La partie est déjà lancée ou complète.</p>", true); }
+  else if (m.type === "count") { if (m.n <= 3) { $("countN").textContent = m.n; const n = $("countN"); n.style.animation = "none"; void n.offsetWidth; n.style.animation = ""; vib(120); } show("count", true); }
+  else if (m.type === "start") { show("count", false); show("over", false); show("dead", false); vib([40, 40, 200]); $("sub").textContent = ""; }
+  else if (m.type === "lobby") { show("count", false); show("over", false); show("dead", false); }
+  else if (m.type === "hurt") { vib([200, 60, 200]); const a = $("app"); a.classList.remove("hurt"); void a.offsetWidth; a.classList.add("hurt"); }
+  else if (m.type === "dead") { vib([600, 100, 300, 80, 200]); $("deadBy").textContent = ({ jaws: "Les mâchoires se sont refermées.", gas: "Tu as respiré le gaz.", laser: "Tranché par le laser.", elec: "Électrocuté.", blade: "Déchiqueté par la lame.", billy: "Billy t'a attrapé.", timer: "Le temps est écoulé.", mask: "Le masque t'a eu.", rat: "Dévoré par les rats." }[m.by] || "Tu n'as pas survécu."); show("dead", true); }
+  else if (m.type === "revive") { show("dead", false); vib([100, 50, 100, 50, 300]); }
+  else if (m.type === "say") $("sub").textContent = m.fr || "";
+  else if (m.type === "vib") vib(m.pat);
+  else if (m.type === "gameover") { if (ph !== "over") { show("dead", false); } }
+  else if (m.type === "st") onState(m);
+}
+
+function onState(s) {
+  if (s.color) setColor(s.color);
+  if (s.name) $("name").textContent = s.name;
+  const prev = ph; ph = s.ph;
+  if (ph === "lobby") { show("over", false); show("dead", false); show("count", false); $("sub").textContent = "En attente du lancement..."; $("clock").textContent = "--:--"; return; }
+  if (ph === "over") {
+    show("count", false); show("dead", false); show("over", true);
+    $("quote").textContent = "« " + (s.quote || "Game over.") + " »";
+    $("rank").textContent = s.rank ? `Classement : ${s.rank}/${s.total}` : "";
+    $("finalScore").textContent = "Score : " + (s.score || 0);
+    $("best").textContent = s.best ? (s.best.rec ? "NOUVEAU RECORD !" : "Record : " + s.best.score) : "";
+    $("replay").disabled = !!s.ready; $("replay").textContent = s.ready ? "En attente des autres..." : "Rejouer";
+    return;
+  }
+  show("over", false); show("count", false);
+  hearts(s.lives || 0);
+  $("score").textContent = s.score || 0;
+  $("room").textContent = "SALLE " + (s.room || 1);
+  $("clock").textContent = fmt(s.time || 0); $("clock").classList.toggle("low", (s.time || 99) <= 10);
+  $("mult").hidden = !(s.mult > 1); $("mult").textContent = "x" + s.mult;
+  $("key").hidden = !s.key;
+  if (s.pw) { show("pwWrap", true); $("pwName").textContent = PW[s.pw.k] || ""; $("pwFill").style.width = Math.round(s.pw.f * 100) + "%"; } else show("pwWrap", false);
+  const tb = $("trapBtn"); tb.hidden = !(s.traps > 0 && s.alive); $("trapN").textContent = s.traps || 0;
+  if (!s.alive) { show("dead", true); $("revFill").style.width = Math.round((s.rev || 0) * 100) + "%"; }
+  else if (!wasAlive) show("dead", false);
+  wasAlive = !!s.alive;
+}
+
+// --- Joystick flottant (pointeur unique) ---
+const zone = $("zone"), base = $("base"), knob = $("knob");
+let pid = null, ox = 0, oy = 0;
+const R = 70;
+function sendMove(force) {
+  const now = performance.now();
+  if (!force && now - sentAt < 30) return;
+  sentAt = now;
+  try { conn && conn.open && conn.send({ type: "move", x: +ix.toFixed(2), y: +iy.toFixed(2) }); } catch (e) {}
+}
+function place(x, y) { base.style.left = x + "px"; base.style.top = y + "px"; }
+function down(e) {
+  if (pid !== null) return;
+  e.preventDefault(); pid = e.pointerId; zone.setPointerCapture(pid);
+  const r = zone.getBoundingClientRect(); ox = e.clientX - r.left; oy = e.clientY - r.top; place(ox, oy);
+  zone.classList.add("active"); move(e);
+}
 function move(e) {
+  if (e.pointerId !== pid) return;
   e.preventDefault();
-  const t = e.touches ? e.touches[0] : e;
-  const r = stick.getBoundingClientRect();
-  let x = (t.clientX - r.left - r.width / 2) / (r.width / 2);
-  let y = (t.clientY - r.top - r.height / 2) / (r.height / 2);
-  const len = Math.hypot(x, y);
-  if (len > 1) { x /= len; y /= len; }
-  knob.style.left = 75 + x * 75 + "px";
-  knob.style.top = 75 + y * 75 + "px";
-  conn?.open && conn.send({ type: "move", x, y });
+  let dx = e.clientX - zone.getBoundingClientRect().left - ox, dy = e.clientY - zone.getBoundingClientRect().top - oy;
+  const l = Math.hypot(dx, dy);
+  if (l > R) { dx = dx / l * R; dy = dy / l * R; }
+  knob.style.left = 48 + dx + "px"; knob.style.top = 48 + dy + "px";
+  ix = dx / R; iy = dy / R;
+  if (Math.hypot(ix, iy) < 0.12) { ix = 0; iy = 0; }
+  sendMove(false);
 }
-function release() {
-  knob.style.left = knob.style.top = "75px";
-  conn?.open && conn.send({ type: "move", x: 0, y: 0 });
+function up(e) {
+  if (e.pointerId !== pid) return;
+  pid = null; ix = iy = 0; knob.style.left = knob.style.top = "48px"; zone.classList.remove("active");
+  base.style.left = "50%"; base.style.top = "58%";
+  sendMove(true);
 }
-stick.addEventListener("touchstart", move);
-stick.addEventListener("touchmove", move);
-stick.addEventListener("touchend", release);
-stick.addEventListener("mousedown", (e) => { move(e); window.onmousemove = move; window.onmouseup = () => { window.onmousemove = null; release(); }; });
+zone.addEventListener("pointerdown", down);
+zone.addEventListener("pointermove", move);
+zone.addEventListener("pointerup", up);
+zone.addEventListener("pointercancel", up);
+// Renvoi régulier : un paquet perdu ne doit pas laisser le joueur coincé en mouvement
+setInterval(() => sendMove(true), 120);
+
+$("trapBtn").addEventListener("pointerdown", (e) => { e.preventDefault(); e.stopPropagation(); vib(30); try { conn && conn.open && conn.send({ type: "act", a: "trap" }); } catch (err) {} });
+$("replay").onclick = () => { try { conn && conn.open && conn.send({ type: "replay" }); } catch (e) {} vib(40); $("replay").disabled = true; $("replay").textContent = "En attente des autres..."; };
+document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
+document.addEventListener("gesturestart", (e) => e.preventDefault());
+document.addEventListener("contextmenu", (e) => e.preventDefault());
+connect();

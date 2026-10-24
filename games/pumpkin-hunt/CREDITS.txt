@@ -1,0 +1,8 @@
+Images (Wikimedia Commons) :
+- billy-tricycle.jpg : "Billy the Puppet (Jigsaw) 02" (CC BY 2.0, Flickr althani-cornerstone), recadree
+- billy-mask.jpg : "Billy the Puppet (Jigsaw) 03" (CC BY 2.0, Flickr althani-cornerstone)
+- billy-puppet.png : "Billy the Puppet (Jigsaw) 04.svg" (CC0, Pixabay)
+- recorder.png : "Sony Voice Recorder" (CC BY-SA 3.0)
+- spiral.jpg : "Neon spiral black-orange-red" (domaine public)
+- beartrap.png : "Bear trap" (CC BY-SA 2.0, Oneida Community artefact), fond retire
+Sons : tous synthetises en WebAudio (aucun fichier).
