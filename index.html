@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spooky Hub</title>
+  <link rel="stylesheet" href="assets/style.css">
+</head>
+<body>
+  <div id="gate">
+    <h1>SPOOKY HUB</h1>
+    <p class="saw">« Je veux jouer à un jeu... »</p>
+    <button id="enter">Entrer</button>
+  </div>
+
+  <main id="hub" hidden>
+    <header>
+      <h1>🎃 SPOOKY HUB</h1>
+      <button id="mute" title="Musique">🔊</button>
+    </header>
+
+    <div id="pumpkin" title="Ne la touche pas...">
+      <svg viewBox="0 0 200 200" width="180" height="180">
+        <ellipse cx="100" cy="115" rx="85" ry="70" fill="#e8590c"/>
+        <ellipse cx="60" cy="115" rx="35" ry="68" fill="#d9480f" opacity=".6"/>
+        <ellipse cx="140" cy="115" rx="35" ry="68" fill="#d9480f" opacity=".6"/>
+        <rect x="92" y="30" width="16" height="28" rx="4" fill="#2b8a3e"/>
+        <polygon points="50,90 85,100 55,120" fill="#ffd43b" class="eye"/>
+        <polygon points="150,90 115,100 145,120" fill="#ffd43b" class="eye"/>
+        <path d="M45 140 L65 160 L80 142 L100 165 L120 142 L135 160 L155 140 L140 175 L100 185 L60 175 Z" fill="#ffd43b" class="eye"/>
+      </svg>
+    </div>
+
+    <p class="saw">Veux-tu jouer à un jeu ?</p>
+
+    <section class="games">
+      <a class="card" href="games/pumpkin-hunt/host.html">
+        <h2>Pumpkin Hunt</h2>
+        <p>1 à 4 joueurs. Lance sur l'ordi, scanne le QR code, joue avec ton téléphone.</p>
+      </a>
+      <div class="card soon"><h2>???</h2><p>Jeu de l'équipe — bientôt</p></div>
+      <div class="card soon"><h2>???</h2><p>Jeu de l'équipe — bientôt</p></div>
+    </section>
+  </main>
+
+  <canvas id="scream" hidden></canvas>
+  <script src="assets/spooky.js"></script>
+</body>
+</html>
