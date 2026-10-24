@@ -143,3 +143,63 @@ document.querySelectorAll(".card.live").forEach((c) => {
   });
   c.addEventListener("pointerleave", () => (c.style.transform = ""));
 });
+
+// ================= Écran d'accueil =================
+// Neige de télé
+const nz = $("noise"), nx = nz.getContext("2d");
+let noiseBoost = 0;
+const noiseTimer = setInterval(() => {
+  if ($("gate").hidden) return clearInterval(noiseTimer);
+  const img = nx.createImageData(nz.width, nz.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.random() * 255;
+    img.data[i] = v; img.data[i + 1] = v * (noiseBoost ? 1 : 0.7); img.data[i + 2] = v * (noiseBoost ? 1 : 0.7); img.data[i + 3] = 255;
+  }
+  nx.putImageData(img, 0, 0);
+}, 70);
+
+// Réplique tapée à l'arrivée, puis les yeux apparaissent
+(function () {
+  const txt = "Bonjour. Je veux jouer à un jeu.";
+  let i = 0;
+  setTimeout(function go() {
+    $("gtype").textContent = txt.slice(0, ++i);
+    if (i < txt.length) setTimeout(go, 70 + Math.random() * 60);
+    else setTimeout(() => $("watch").classList.add("on"), 800);
+  }, 900);
+})();
+
+// Séquence déclenchée par « Jouer » : 3 · 2 · 1 · puis le hub
+function slamSound() {
+  if (typeof ctx === "undefined" || !ctx) return;
+  const t = ctx.currentTime;
+  const o = ctx.createOscillator(), g = ctx.createGain();
+  o.frequency.setValueAtTime(110, t); o.frequency.exponentialRampToValueAtTime(30, t + 0.4);
+  g.gain.setValueAtTime(0.9, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+  o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.7);
+  const buf = ctx.createBuffer(1, ctx.sampleRate * 0.4, ctx.sampleRate), d = buf.getChannelData(0);
+  for (let k = 0; k < d.length; k++) d[k] = (Math.random() * 2 - 1) * Math.pow(1 - k / d.length, 3);
+  const n = ctx.createBufferSource(); n.buffer = buf;
+  const ng = ctx.createGain(); ng.gain.value = 0.6;
+  n.connect(ng).connect(ctx.destination); n.start(t);
+}
+window.runIntro = function (done) {
+  const gate = $("gate"), num = $("cnum");
+  [...gate.children].forEach((el) => { if (el.id !== "noise" && el.id !== "countdown") el.style.visibility = "hidden"; });
+  $("countdown").hidden = false;
+  const steps = ["3", "2", "1", "JOUE."];
+  let i = 0;
+  (function next() {
+    num.textContent = steps[i];
+    num.className = "hit" + (i === 3 ? " final" : "");
+    void num.offsetWidth;
+    num.classList.add("hit");
+    document.body.classList.remove("shake"); void document.body.offsetWidth; document.body.classList.add("shake");
+    noiseBoost = 1; $("noise").style.opacity = 0.5;
+    setTimeout(() => { noiseBoost = 0; $("noise").style.opacity = 0.14; }, 160);
+    slamSound();
+    i++;
+    if (i < steps.length) setTimeout(next, 1000);
+    else setTimeout(done, 1300);
+  })();
+};

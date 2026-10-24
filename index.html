@@ -14,11 +14,18 @@
   <div id="crt"></div>
 
   <div id="gate">
+    <canvas id="noise" width="160" height="90"></canvas>
     <p class="tape">▶ ENREGISTREMENT 01 — NE PAS ÉTEINDRE</p>
-    <h1 class="glitch" data-text="SPOOKY HUB">SPOOKY HUB</h1>
-    <p class="saw">« Bonjour. Je veux jouer à un jeu. »</p>
-    <button id="enter" class="cta">Entrer</button>
-    <p class="hint">🔊 Active le son pour l'expérience complète</p>
+    <h1 class="glitch gate-title" data-text="SPOOKY HUB">SPOOKY HUB</h1>
+    <p id="gtype" class="saw"></p>
+    <button id="enter" class="cta">▶ Jouer</button>
+    <p class="hint">🔊 Active le son · il n'y a pas de retour possible</p>
+    <div class="eyes-watch" id="watch"><i></i><i></i></div>
+
+    <div id="countdown" hidden>
+      <div id="cnum">3</div>
+      <div id="clabel">Le jeu commence</div>
+    </div>
   </div>
 
   <main id="hub" hidden>
