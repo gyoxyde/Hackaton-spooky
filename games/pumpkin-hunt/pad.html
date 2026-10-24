@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <title>Manette - Pumpkin Hunt</title>
+  <link rel="stylesheet" href="../../assets/style.css">
+  <style>
+    body { touch-action: none; overflow: hidden; user-select: none; }
+    #status { padding: 1rem; font-size: 1.2rem; }
+    #stick { width: 240px; height: 240px; border-radius: 50%; border: 3px solid var(--orange); margin: 2rem auto; position: relative; }
+    #knob { width: 90px; height: 90px; border-radius: 50%; background: var(--orange); position: absolute; left: 75px; top: 75px; }
+  </style>
+</head>
+<body>
+  <div id="status">Connexion...</div>
+  <div id="stick"><div id="knob"></div></div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="pad.js"></script>
+</body>
+</html>
