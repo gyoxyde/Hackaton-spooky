@@ -10,8 +10,12 @@ body { background: #000; overflow: hidden; }
 
 #hud { position: fixed; top: 12px; left: 16px; z-index: 4; display: flex; gap: 1.6rem; font-size: 1.2rem; color: #eee; text-shadow: 0 0 6px #000; }
 .rec { color: #e03131; animation: blink 1.2s steps(1) infinite; }
-#stam { align-self: center; width: 90px; height: 6px; border: 1px solid #555; }
-#stam i { display: block; height: 100%; width: 100%; background: var(--orange); }
+.bar { display: flex; align-items: center; gap: .4rem; font-size: .9rem; }
+#stam, #batt { width: 90px; height: 6px; border: 1px solid #555; }
+#stam i, #batt i { display: block; height: 100%; width: 100%; background: var(--orange); }
+#batt i { background: #5fff7a; }
+#batt.low i { background: var(--blood); animation: blink .5s steps(1) infinite; }
+#msg { position: fixed; top: 18%; left: 0; right: 0; z-index: 4; margin: 0; padding: 0 1rem; font-size: 1.3rem; color: #7dffb0; text-shadow: 0 0 12px #1f8f50, 0 0 4px #000; }
 #cross { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; z-index: 4; border-radius: 50%; background: rgba(255,255,255,.5); }
 
 .icon-btn {
@@ -40,4 +44,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 .1em;
 .cta { font-size: 1.15rem; letter-spacing: .3em; text-transform: uppercase; padding: .9rem 2.6rem; border: 1px solid #e03131;
   background: transparent; color: #ff6b6b; box-shadow: 0 0 20px rgba(224,49,49,.4), inset 0 0 20px rgba(224,49,49,.15); transition: .25s; }
 .cta:hover { background: #b3001b; color: #fff; box-shadow: 0 0 45px #e03131; }
+#levels { display: flex; gap: .5rem; }
+#levels button { background: transparent; border: 1px solid #555; color: #999; padding: .4rem 1rem; letter-spacing: .1em; }
+#levels button:hover { border-color: var(--orange); color: #ddd; }
+#levels button.on { border-color: var(--orange); color: var(--orange); box-shadow: 0 0 12px rgba(255,123,0,.4); }
+#levels button[data-level="cauchemar"].on { border-color: #e03131; color: #ff4d4d; box-shadow: 0 0 12px rgba(224,49,49,.5); }
 .back { color: #777; font-size: .9rem; }
