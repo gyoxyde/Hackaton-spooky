@@ -44,4 +44,9 @@ kbd { display: inline-block; min-width: 1.6em; padding: 0 .35em; margin: 0 .1em;
 .cta { font-size: 1.15rem; letter-spacing: .3em; text-transform: uppercase; padding: .9rem 2.6rem; border: 1px solid #e03131;
   background: transparent; color: #ff6b6b; box-shadow: 0 0 20px rgba(224,49,49,.4), inset 0 0 20px rgba(224,49,49,.15); transition: .25s; }
 .cta:hover { background: #b3001b; color: #fff; box-shadow: 0 0 45px #e03131; }
+#levels { display: flex; gap: .5rem; }
+#levels button { background: transparent; border: 1px solid #555; color: #999; padding: .4rem 1rem; letter-spacing: .1em; }
+#levels button:hover { border-color: var(--orange); color: #ddd; }
+#levels button.on { border-color: var(--orange); color: var(--orange); box-shadow: 0 0 12px rgba(255,123,0,.4); }
+#levels button[data-level="cauchemar"].on { border-color: #e03131; color: #ff4d4d; box-shadow: 0 0 12px rgba(224,49,49,.5); }
 .back { color: #777; font-size: .9rem; }
