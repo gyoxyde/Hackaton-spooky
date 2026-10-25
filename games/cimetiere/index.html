@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Le Cimetière</title>
+  <link rel="stylesheet" href="../../assets/style.css">
+  <link rel="stylesheet" href="style.css">
+  <script type="importmap">
+    { "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+    } }
+  </script>
+</head>
+<body>
+  <div id="stage"></div>
+  <div id="crt"></div>
+  <div id="flash"></div>
+
+  <div id="hud" hidden>
+    <span>🍬 <span id="got">0</span> / <span id="total">0</span></span>
+    <span><span class="rec">●</span> <span id="time">00:00</span></span>
+    <span id="stam" title="Endurance"><i></i></span>
+  </div>
+  <div id="cross" hidden></div>
+
+  <button id="mute" class="icon-btn" title="Son (M)">SON</button>
+
+  <div id="menu" class="overlay">
+    <p class="tape">▶ CAMÉRA 07 — CIMETIÈRE NORD</p>
+    <h1 class="title">LE<br>CIMETIÈRE</h1>
+    <p class="saw">Ramasse les bonbons. Il te suit.</p>
+    <ul class="keys">
+      <li><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd> ou <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou flèches : se déplacer</li>
+      <li>🖱️ souris : regarder · <kbd>Maj</kbd> courir</li>
+      <li><kbd>F</kbd> allumer / éteindre la lampe · <kbd>Échap</kbd> pause</li>
+    </ul>
+    <p class="best">Record : <span id="best1">—</span></p>
+    <button id="play" class="cta">▶ Entrer</button>
+    <a class="back" href="../../index.html">← retour au hub</a>
+  </div>
+
+  <div id="pause" class="overlay" hidden>
+    <h1 class="title">PAUSE</h1>
+    <p class="saw">Il ne t'attend pas vraiment.</p>
+    <button id="resume" class="cta">▶ Reprendre</button>
+    <a class="back" href="../../index.html">← retour au hub</a>
+  </div>
+
+  <div id="over" class="overlay" hidden>
+    <h1 id="overTitle" class="title dead">IL T'A EU</h1>
+    <p class="score" id="overScore"></p>
+    <p class="best" id="newbest" hidden>★ NOUVEAU RECORD ★</p>
+    <p class="best">Record : <span id="best2">—</span></p>
+    <button id="again" class="cta">↻ Recommencer</button>
+    <a class="back" href="../../index.html">← retour au hub</a>
+  </div>
+
+  <script type="module" src="game.js"></script>
+</body>
+</html>
