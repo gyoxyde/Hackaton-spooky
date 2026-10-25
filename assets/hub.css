@@ -88,6 +88,16 @@ header { position: relative; z-index: 5; }
 @keyframes spin { to { --a: 360deg; } }
 .card.live:hover { box-shadow: 0 0 50px rgba(255,123,0,.55); }
 .card.live:hover .play { color: #fff; text-shadow: 0 0 12px var(--orange); }
+/* carte rouge (Le Couloir sans fin) */
+.card.red { border-color: rgba(224,49,49,.6); color: #fff; text-decoration: none; }
+.card.red::before { background: conic-gradient(from var(--a, 0deg), transparent, #e03131, transparent 30%); }
+.card.red::after { background: linear-gradient(160deg, #3a0d14, #120407); }
+.card.red h2 { color: #ff4d4d; text-shadow: 0 0 14px rgba(224,49,49,.6); }
+.card.red p { color: #d9a8a8; }
+.card.red .tag { color: #ff8787; border-color: rgba(255,135,135,.45); }
+.card.red .play { color: #ff4d4d; }
+.card.red:hover { box-shadow: 0 0 50px rgba(224,49,49,.6); }
+.card.red:hover .play { text-shadow: 0 0 12px #e03131; }
 .card.locked { opacity: .5; border-style: dashed; border-color: #44385a; filter: grayscale(.6); cursor: not-allowed; }
 .card.locked .tag { color: #888; border-color: #444; }
 .card.locked h2, .card.locked .play { color: #6b6578; }
