@@ -10,7 +10,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 
 // --- Réglages du jeu ---------------------------------------------------------
-const ARENA = 30;            // le terrain va de -ARENA à +ARENA sur x et z
+const ARENA = 45;            // le terrain va de -ARENA à +ARENA sur x et z
 const EYE = 1.6;             // hauteur des yeux
 const WALK = 3.2, RUN = 5.6; // vitesses du joueur (m/s)
 const CANDIES = 6;           // bonbons à ramasser pour gagner
@@ -19,7 +19,8 @@ const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
 const LIT_SLOW = 0.25;       // vitesse du fantôme quand la lampe l'éclaire (×)
 const TORCH = 55;            // puissance de la lampe torche
 const DRAIN = 1 / 55;        // la batterie pleine tient 55 s lampe allumée
-const BATTERIES = 4, CHARGE = 0.4; // piles posées dans le cimetière, et ce que chacune recharge
+const BATTERIES = 5, CHARGE = 0.35; // piles posées dans le cimetière, et ce que chacune recharge
+const CANDY_GAP = 20;         // distance minimale entre deux bonbons (et depuis le départ)
 
 // --- Moteur ------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -118,7 +119,7 @@ function freeSpot(r) {
 
 // Pierres tombales et croix
 const stone = new THREE.MeshStandardMaterial({ color: 0x5a5a62, roughness: 0.95 });
-for (let i = 0; i < 70; i++) {
+for (let i = 0; i < 160; i++) {
   const [x, z] = freeSpot(0.9);
   const g = new THREE.Group();
   if (Math.random() < 0.7) {
@@ -155,7 +156,7 @@ function branch(parent, len, rad, depth) {
   }
   return pivot;
 }
-for (let i = 0; i < 14; i++) {
+for (let i = 0; i < 32; i++) {
   const [x, z] = freeSpot(1.2);
   const t = new THREE.Group();
   branch(t, rnd(2.5, 3.8), 0.22, 3);
@@ -372,7 +373,19 @@ function reset() {
   got = 0; elapsed = 0; stamina = 1; battery = 1; dieT = 0;
   camera.position.set(0, EYE, 0);
   camera.rotation.set(0, 0, 0);
-  candies.forEach((c) => { const [x, z] = freeSpot(0.6); c.position.set(x, 0.8, z); setTaken(c, false); });
+  // bonbons éparpillés : on cherche des places loin du départ et loin les uns des autres
+  const placed = [{ x: 0, z: 0 }];
+  candies.forEach((c) => {
+    let x, z, gap = CANDY_GAP;
+    for (let tries = 0; ; tries++) {
+      [x, z] = freeSpot(0.6);
+      if (placed.every((o) => Math.hypot(o.x - x, o.z - z) > gap)) break;
+      if (tries % 50 === 49) gap *= 0.85; // si la carte est trop pleine, on relâche un peu la contrainte
+    }
+    placed.push({ x, z });
+    c.position.set(x, 0.8, z);
+    setTaken(c, false);
+  });
   batteries.forEach((b) => { const [x, z] = freeSpot(0.6); b.position.set(x, 0.4, z); b.visible = true; });
   // le fantôme apparaît loin du joueur
   const a = Math.random() * Math.PI * 2;
