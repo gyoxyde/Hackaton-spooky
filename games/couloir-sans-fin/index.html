@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Le Couloir sans fin</title>
+  <link rel="stylesheet" href="../../assets/style.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="stage">
+    <canvas id="game" width="960" height="540"></canvas>
+    <div id="crt"></div>
+  </div>
+
+  <button id="mute" class="icon-btn" title="Son (M)">SON</button>
+
+  <div id="menu" class="overlay">
+    <p class="tape">▶ CAMÉRA 03 — SOUS-SOL</p>
+    <h1 class="title">LE COULOIR<br>SANS FIN</h1>
+    <p class="saw">Ne t'arrête jamais. Ne te retourne jamais.</p>
+    <ul class="keys">
+      <li><kbd>←</kbd><kbd>→</kbd> ou <kbd>Q</kbd><kbd>D</kbd> changer de couloir · tourner aux virages</li>
+      <li><kbd>↑</kbd> ou <kbd>Espace</kbd> sauter par-dessus les pièges</li>
+      <li><kbd>↓</kbd> ou <kbd>S</kbd> glisser sous les poutres</li>
+      <li>🍬 ramasse les bonbons · évite les cercueils</li>
+    </ul>
+    <p class="best">Record : <span id="best1">0</span> m</p>
+    <button id="play" class="cta">▶ Courir</button>
+    <a class="back" href="../../index.html">← retour au hub</a>
+  </div>
+
+  <div id="over" class="overlay" hidden>
+    <h1 class="title dead">IL T'A EU</h1>
+    <p class="score"><span id="dist">0</span> m · <span id="candies">0</span> 🍬</p>
+    <p class="best" id="newbest" hidden>★ NOUVEAU RECORD ★</p>
+    <p class="best">Record : <span id="best2">0</span> m</p>
+    <button id="again" class="cta">↻ Recommencer</button>
+    <a class="back" href="../../index.html">← retour au hub</a>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
