@@ -16,6 +16,7 @@ const WALK = 3.2, RUN = 5.6; // vitesses du joueur (m/s)
 const CANDIES = 6;           // bonbons à ramasser pour gagner
 const GHOST_SPEED = 1.7, GHOST_BOOST = 0.35; // vitesse du fantôme, + bonus par bonbon ramassé
 const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
+const LIT_SLOW = 0.15;       // vitesse du fantôme quand la lampe l'éclaire (×)
 const TORCH = 55;            // puissance de la lampe torche
 const DRAIN = 1 / 70;        // la batterie pleine tient 70 s lampe allumée
 const BATTERIES = 4, CHARGE = 0.4; // piles posées dans le cimetière, et ce que chacune recharge
@@ -198,10 +199,10 @@ const batteries = [];
 
 // --- Fantôme -----------------------------------------------------------------
 const ghost = new THREE.Group();
+const ghostSheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0.5, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
 {
-  const sheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0.5, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), sheet); head.position.y = 1.75;
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 24, 1, true), sheet); body.position.y = 1.05;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), ghostSheet); head.position.y = 1.75;
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 24, 1, true), ghostSheet); body.position.y = 1.05;
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1020 });
   const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat), eyeR = eyeL.clone();
   eyeL.position.set(-0.16, 1.8, 0.4); eyeR.position.set(0.16, 1.8, 0.4); // le fantôme regarde vers +z
@@ -354,7 +355,7 @@ addEventListener("keyup", (e) => { keys[e.code] = false; });
 addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
 
 // --- Boucle ------------------------------------------------------------------
-const tmp = new THREE.Vector3();
+const tmp = new THREE.Vector3(), look = new THREE.Vector3(), toGhost = new THREE.Vector3();
 let last = performance.now();
 
 function update(dt, t) {
@@ -414,9 +415,16 @@ function update(dt, t) {
   if (battery <= 0 && torchOn) { torchOn = false; Sfx.tone(300, 0.3, "sawtooth", 0.15, 80); }
 
   // fantôme : fonce droit sur le joueur à travers les tombes, de plus en plus vite
+  // pris dans le faisceau de la lampe, il se fige presque et brille
+  camera.getWorldDirection(look);
+  toGhost.set(ghost.position.x - p.x, ghost.position.y + 1.3 - p.y, ghost.position.z - p.z);
+  const lit = torchOn && toGhost.length() < 22 && look.angleTo(toGhost) < torch.angle * 0.9;
+  ghostSheet.emissiveIntensity += ((lit ? 1.8 : 0.5) - ghostSheet.emissiveIntensity) * Math.min(1, dt * 8);
   tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
   const dist = tmp.length();
-  ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, (GHOST_SPEED + GHOST_BOOST * got) * dt));
+  const speed = (GHOST_SPEED + GHOST_BOOST * got) * (lit ? LIT_SLOW : 1);
+  ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
+  if (lit) { ghost.position.x += rnd(-0.03, 0.03); ghost.position.z += rnd(-0.03, 0.03); } // il tremble
   ghost.position.y = Math.sin(t * 1.7) * 0.15;
   ghost.lookAt(p.x, ghost.position.y, p.z);
   if (dist < CATCH && state === "play") die();
