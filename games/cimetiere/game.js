@@ -276,13 +276,13 @@ const Sfx = {
     try { localStorage.setItem("cimetiere.muted", m ? "1" : "0"); } catch (e) {}
     if (this.out) this.out.gain.value = m ? 0 : 1;
   },
-  tone(freq, dur, type = "sine", vol = 0.2, slideTo, at = 0) {
+  tone(freq, dur, type = "sine", vol = 0.2, slideTo, at = 0, dest = this.out) {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-    o.connect(g).connect(this.out); o.start(t); o.stop(t + dur);
+    o.connect(g).connect(dest); o.start(t); o.stop(t + dur);
   },
   hiss(dur, vol, freq, type = "lowpass") {
     if (!this.ctx) return;
@@ -290,6 +290,34 @@ const Sfx = {
     s.buffer = this.noise; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + dur);
+  },
+  // son 3D : un nœud qui fait venir le son de (x, y, z) dans le cimetière
+  at(x, y, z) {
+    const pn = this.ctx.createPanner();
+    pn.panningModel = "HRTF"; pn.distanceModel = "inverse"; pn.refDistance = 2; pn.rolloffFactor = 1.4;
+    if (pn.positionX) { pn.positionX.value = x; pn.positionY.value = y; pn.positionZ.value = z; } else pn.setPosition(x, y, z);
+    pn.connect(this.out);
+    return pn;
+  },
+  // l'oreille suit la caméra
+  listen(pos, dir) {
+    if (!this.ctx) return;
+    const L = this.ctx.listener;
+    if (L.positionX) {
+      L.positionX.value = pos.x; L.positionY.value = pos.y; L.positionZ.value = pos.z;
+      L.forwardX.value = dir.x; L.forwardY.value = dir.y; L.forwardZ.value = dir.z;
+      L.upX.value = 0; L.upY.value = 1; L.upZ.value = 0;
+    } else { L.setPosition(pos.x, pos.y, pos.z); L.setOrientation(dir.x, dir.y, dir.z, 0, 1, 0); }
+  },
+  chime(v) {
+    if (!this.ctx) return;
+    const d = this.at(v.x, v.y, v.z);
+    this.tone(1568, 0.6, "sine", 0.25, null, 0, d); this.tone(2349, 0.5, "sine", 0.15, null, 0.12, d);
+  },
+  moan(v) {
+    if (!this.ctx) return;
+    const d = this.at(v.x, v.y + 1.6, v.z);
+    this.tone(rnd(260, 320), 1.8, "sine", 0.5, 150, 0, d); this.tone(rnd(330, 380), 1.5, "triangle", 0.2, 180, 0.15, d);
   },
   step(run) { this.hiss(0.09, run ? 0.25 : 0.15, 700); },
   heart() { this.tone(62, 0.18, "sine", 0.6, 40); this.tone(58, 0.16, "sine", 0.45, 38, 0.22); },
@@ -314,7 +342,7 @@ $("mute").onclick = () => { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); $(
 
 // --- État de la partie -------------------------------------------------------
 let state = "menu"; // menu | play | pause | dying | over
-let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, bob = 0;
+let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, chimeT = 0, moanT = 0, bob = 0;
 let best = 0;
 try { best = +localStorage.getItem("cimetiere.best") || 0; } catch (e) {}
 const keys = {};
@@ -479,6 +507,18 @@ function update(dt, t) {
     heartT -= dt;
     if (heartT <= 0) { Sfx.heart(); heartT = 1.3 - fear; }
   }
+
+  // sons 3D : le bonbon le plus proche tinte, le fantôme gémit de temps en temps
+  Sfx.listen(p, look);
+  chimeT -= dt;
+  if (chimeT <= 0) {
+    chimeT = 1.6;
+    let near = null, nd = Infinity;
+    candies.forEach((c) => { const d = c.visible && c.position.distanceTo(p); if (d && d < nd) { nd = d; near = c; } });
+    if (near) Sfx.chime(near.position);
+  }
+  moanT -= dt;
+  if (moanT <= 0) { moanT = rnd(4, 8); Sfx.moan(ghost.position); }
 
   storm(dt);
   $("stam").firstChild.style.width = stamina * 100 + "%";
