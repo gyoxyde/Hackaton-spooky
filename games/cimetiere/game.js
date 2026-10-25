@@ -18,7 +18,7 @@ const GHOST_SPEED = 2.1, GHOST_BOOST = 0.4; // vitesse du fantôme, + bonus par 
 const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
 const LIT_SLOW = 0.25;       // vitesse du fantôme quand la lampe l'éclaire (×)
 const TORCH = 55;            // puissance de la lampe torche
-const DRAIN = 1 / 55;        // la batterie pleine tient 55 s lampe allumée
+const DRAIN = 1 / 28;        // la batterie pleine tient 28 s lampe allumée
 const BATTERIES = 5, CHARGE = 0.35; // piles posées dans le cimetière, et ce que chacune recharge
 const CANDY_GAP = 20;         // distance minimale entre deux bonbons (et depuis le départ)
 
