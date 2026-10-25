@@ -183,9 +183,21 @@ for (let i = 0; i < CANDIES; i++) {
   const l = new THREE.Mesh(wrapGeo, mat), r = new THREE.Mesh(wrapGeo, mat);
   l.rotation.z = Math.PI / 2; l.position.x = 0.22;
   r.rotation.z = -Math.PI / 2; r.position.x = -0.22;
-  g.add(ball, l, r, new THREE.PointLight(color, 3, 5, 1.5));
+  // la lumière n'est jamais cachée (voir setTaken) : seul l'aspect du bonbon disparaît
+  const look = new THREE.Group(); look.add(ball, l, r);
+  const light = new THREE.PointLight(color, 3, 5, 1.5);
+  g.add(look, light);
+  g.userData = { look, light };
   scene.add(g);
   candies.push(g);
+}
+
+// Cacher une lumière (visible = false) change le nombre de lumières de la scène, ce qui force
+// Three.js à recompiler tous les shaders : petit gel du jeu. On éteint donc la lumière à la place.
+function setTaken(c, taken) {
+  c.userData.taken = taken;
+  c.userData.look.visible = !taken;
+  c.userData.light.intensity = taken ? 0 : 3;
 }
 
 // --- Piles pour la lampe -----------------------------------------------------
@@ -216,11 +228,13 @@ const gate = new THREE.Group();
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 80, 16, 1, true),
     new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.18, fog: false, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   beam.position.y = 40;
-  const light = new THREE.PointLight(0x7dffb0, 6, 12, 1.2); light.position.set(0, 1.5, 1);
-  gate.add(l, r, top, veil, beam, light);
+  gate.add(l, r, top, veil, beam);
   gate.userData.veil = veil;
 }
 scene.add(gate);
+// lumière de la sortie : toujours dans la scène (éteinte tant que la grille est fermée), pour la même raison que les bonbons
+const gateLight = new THREE.PointLight(0x7dffb0, 0, 12, 1.2);
+scene.add(gateLight);
 let exitOpen = false;
 
 function openExit() {
@@ -229,6 +243,9 @@ function openExit() {
   if (side < 2) gate.position.set(along, 0, side ? edge : -edge), gate.rotation.y = 0;
   else gate.position.set(side === 2 ? edge : -edge, 0, along), gate.rotation.y = Math.PI / 2;
   gate.visible = true;
+  gate.updateMatrixWorld();
+  gate.localToWorld(gateLight.position.set(0, 1.5, 1));
+  gateLight.intensity = 6;
   showMsg("La grille s'est ouverte… cours vers la lumière verte !");
   Sfx.tone(110, 1.6, "sawtooth", 0.12, 70); // grincement
 }
@@ -373,13 +390,13 @@ function reset() {
   got = 0; elapsed = 0; stamina = 1; battery = 1; dieT = 0;
   camera.position.set(0, EYE, 0);
   camera.rotation.set(0, 0, 0);
-  candies.forEach((c) => { const [x, z] = freeSpot(0.6); c.position.set(x, 0.8, z); c.visible = true; });
+  candies.forEach((c) => { const [x, z] = freeSpot(0.6); c.position.set(x, 0.8, z); setTaken(c, false); });
   batteries.forEach((b) => { const [x, z] = freeSpot(0.6); b.position.set(x, 0.4, z); b.visible = true; });
   // le fantôme apparaît loin du joueur
   const a = Math.random() * Math.PI * 2;
   ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
   torchOn = true;
-  exitOpen = false; gate.visible = false; $("msg").hidden = true;
+  exitOpen = false; gate.visible = false; gateLight.intensity = 0; $("msg").hidden = true;
   boltWait = rnd(6, 14);
   scene.fog.density = LEVELS[level].fog;
   $("got").textContent = 0;
@@ -472,11 +489,11 @@ function update(dt, t) {
 
   // bonbons : ils flottent, tournent, et se ramassent en passant dessus
   candies.forEach((c, i) => {
-    if (!c.visible) return;
+    if (c.userData.taken) return;
     c.position.y = 0.8 + Math.sin(t * 2 + i) * 0.12;
     c.rotation.y += dt * 1.5;
     if (Math.hypot(c.position.x - p.x, c.position.z - p.z) < 1) {
-      c.visible = false; got++;
+      setTaken(c, true); got++;
       $("got").textContent = got;
       Sfx.pickup();
       if (got === CANDIES) openExit();
@@ -533,7 +550,7 @@ function update(dt, t) {
   if (chimeT <= 0) {
     chimeT = 1.6;
     let near = null, nd = Infinity;
-    candies.forEach((c) => { const d = c.visible && c.position.distanceTo(p); if (d && d < nd) { nd = d; near = c; } });
+    candies.forEach((c) => { const d = !c.userData.taken && c.position.distanceTo(p); if (d && d < nd) { nd = d; near = c; } });
     if (near) Sfx.chime(near.position);
   }
   moanT -= dt;
@@ -568,5 +585,6 @@ function loop(now) {
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
+renderer.compile(scene, camera); // la sortie est encore visible ici : ses shaders sont prêts d'avance
 reset();
 requestAnimationFrame(loop);
