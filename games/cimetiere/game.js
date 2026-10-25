@@ -58,6 +58,20 @@ camera.add(torch, torch.target);
 torch.target.position.set(0, -0.3, -5);
 let torchOn = true;
 
+// Éclairs : de temps en temps tout le cimetière s'illumine, puis le tonnerre gronde
+const lightning = new THREE.HemisphereLight(0xc8d2ff, 0x1a1a2a, 0);
+scene.add(lightning);
+let boltT = 0, boltWait = 0;
+function storm(dt) {
+  boltWait -= dt;
+  if (boltWait <= 0) { boltT = 0.6; boltWait = rnd(10, 22); Sfx.thunder(rnd(0.3, 1.5)); }
+  boltT = Math.max(0, boltT - dt);
+  const on = boltT > 0 && Math.sin(boltT * 40) > -0.2; // deux ou trois flashs rapides
+  lightning.intensity = on ? 0.8 + 3 * boltT / 0.6 : 0;
+  const sky = on ? 0x2a2a40 : SKY;
+  scene.background.setHex(sky); scene.fog.color.setHex(sky);
+}
+
 // --- Décor -------------------------------------------------------------------
 const colliders = []; // obstacles circulaires { x, z, r } pour les collisions du joueur
 
@@ -226,6 +240,13 @@ const Sfx = {
   step(run) { this.hiss(0.09, run ? 0.25 : 0.15, 700); },
   heart() { this.tone(62, 0.18, "sine", 0.6, 40); this.tone(58, 0.16, "sine", 0.45, 38, 0.22); },
   pickup() { this.tone(880, 0.25, "triangle", 0.2, 1320); this.tone(1320, 0.35, "triangle", 0.15, 1760, 0.1); },
+  thunder(at) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; s.loop = true; f.type = "lowpass"; f.frequency.value = 180;
+    g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 3);
+  },
   win() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.6, "triangle", 0.18, null, i * 0.15)); },
   scream() {
     [600, 640, 910].forEach((f) => this.tone(f, 1.3, "sawtooth", 0.18, 180));
@@ -257,6 +278,7 @@ function reset() {
   const a = Math.random() * Math.PI * 2;
   ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
   torchOn = true;
+  boltWait = rnd(6, 14);
   $("got").textContent = 0;
 }
 
@@ -374,6 +396,7 @@ function update(dt, t) {
     if (heartT <= 0) { Sfx.heart(); heartT = 1.3 - fear; }
   }
 
+  storm(dt);
   $("stam").firstChild.style.width = stamina * 100 + "%";
   elapsed += dt;
   $("time").textContent = fmt(elapsed);
