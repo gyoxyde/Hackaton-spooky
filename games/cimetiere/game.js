@@ -14,19 +14,12 @@ const ARENA = 30;            // le terrain va de -ARENA à +ARENA sur x et z
 const EYE = 1.6;             // hauteur des yeux
 const WALK = 3.2, RUN = 5.6; // vitesses du joueur (m/s)
 const CANDIES = 6;           // bonbons à ramasser pour gagner
-const GHOST_SPEED = 1.7, GHOST_BOOST = 0.35; // vitesse du fantôme, + bonus par bonbon ramassé
+const GHOST_SPEED = 2.1, GHOST_BOOST = 0.4; // vitesse du fantôme, + bonus par bonbon ramassé
 const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
-const LIT_SLOW = 0.15;       // vitesse du fantôme quand la lampe l'éclaire (×)
+const LIT_SLOW = 0.25;       // vitesse du fantôme quand la lampe l'éclaire (×)
 const TORCH = 55;            // puissance de la lampe torche
-const DRAIN = 1 / 70;        // la batterie pleine tient 70 s lampe allumée
+const DRAIN = 1 / 55;        // la batterie pleine tient 55 s lampe allumée
 const BATTERIES = 4, CHARGE = 0.4; // piles posées dans le cimetière, et ce que chacune recharge
-
-// Difficulté : multiplie la vitesse du fantôme, l'usure de la batterie, et épaissit la brume
-const LEVELS = {
-  facile:    { name: "Facile",    ghost: 0.7,  drain: 0.6, fog: 0.06 },
-  normal:    { name: "Normal",    ghost: 1,    drain: 1,   fog: 0.075 },
-  cauchemar: { name: "Cauchemar", ghost: 1.35, drain: 1.6, fog: 0.1 },
-};
 
 // --- Moteur ------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -37,7 +30,7 @@ $("stage").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const SKY = 0x05040a;
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.FogExp2(SKY, 0.075);
+scene.fog = new THREE.FogExp2(SKY, 0.085);
 
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
 scene.add(camera); // nécessaire pour que la lampe torche (enfant de la caméra) soit rendue
@@ -367,23 +360,12 @@ $("mute").onclick = () => { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); $(
 // --- État de la partie -------------------------------------------------------
 let state = "menu"; // menu | play | pause | dying | over
 let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, chimeT = 0, moanT = 0, bob = 0;
-let level = "normal", best = 0;
-try { const l = localStorage.getItem("cimetiere.level"); if (LEVELS[l]) level = l; } catch (e) {}
+let best = 0;
+try { best = +localStorage.getItem("cimetiere.best") || 0; } catch (e) {}
 const keys = {};
 
-// un record par difficulté
-function setLevel(l) {
-  level = l;
-  try { localStorage.setItem("cimetiere.level", l); } catch (e) {}
-  try { best = +localStorage.getItem("cimetiere.best." + l) || 0; } catch (e) { best = 0; }
-  document.querySelectorAll("#levels button").forEach((b) => b.classList.toggle("on", b.dataset.level === l));
-  showBest();
-}
-function showBest() {
-  $("best1").textContent = $("best2").textContent = (best ? fmt(best) : "—") + " (" + LEVELS[level].name + ")";
-}
-document.querySelectorAll("#levels button").forEach((b) => (b.onclick = () => { setLevel(b.dataset.level); b.blur(); }));
-setLevel(level);
+function showBest() { $("best1").textContent = $("best2").textContent = best ? fmt(best) : "—"; }
+showBest();
 $("total").textContent = CANDIES;
 
 function reset() {
@@ -398,7 +380,6 @@ function reset() {
   torchOn = true;
   exitOpen = false; gate.visible = false; gateLight.intensity = 0; $("msg").hidden = true;
   boltWait = rnd(6, 14);
-  scene.fog.density = LEVELS[level].fog;
   $("got").textContent = 0;
 }
 
@@ -417,9 +398,9 @@ function end(won) {
   $("hud").hidden = $("cross").hidden = $("msg").hidden = true;
   $("overTitle").textContent = won ? "TU T'EN ES SORTI" : "IL T'A EU";
   $("overTitle").classList.toggle("dead", !won);
-  $("overScore").textContent = (won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`) + " · " + LEVELS[level].name;
+  $("overScore").textContent = won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`;
   const record = won && (!best || elapsed < best);
-  if (record) { best = elapsed; try { localStorage.setItem("cimetiere.best." + level, best); } catch (e) {} }
+  if (record) { best = elapsed; try { localStorage.setItem("cimetiere.best", best); } catch (e) {} }
   $("newbest").hidden = !record;
   showBest();
   $("over").hidden = false;
@@ -511,7 +492,7 @@ function update(dt, t) {
       Sfx.tone(660, 0.12, "square", 0.12); Sfx.tone(990, 0.2, "square", 0.1, null, 0.08);
     }
   });
-  if (torchOn) battery = Math.max(0, battery - DRAIN * LEVELS[level].drain * dt);
+  if (torchOn) battery = Math.max(0, battery - DRAIN * dt);
   if (battery <= 0 && torchOn) { torchOn = false; Sfx.tone(300, 0.3, "sawtooth", 0.15, 80); }
 
   // sortie : il suffit de l'atteindre
@@ -528,7 +509,7 @@ function update(dt, t) {
   ghostSheet.emissiveIntensity += ((lit ? 1.8 : 0.5) - ghostSheet.emissiveIntensity) * Math.min(1, dt * 8);
   tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
   const dist = tmp.length();
-  const speed = (GHOST_SPEED + GHOST_BOOST * got) * LEVELS[level].ghost * (lit ? LIT_SLOW : 1);
+  const speed = (GHOST_SPEED + GHOST_BOOST * got) * (lit ? LIT_SLOW : 1);
   ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
   if (lit) { ghost.position.x += rnd(-0.03, 0.03); ghost.position.z += rnd(-0.03, 0.03); } // il tremble
   ghost.position.y = Math.sin(t * 1.7) * 0.15;
