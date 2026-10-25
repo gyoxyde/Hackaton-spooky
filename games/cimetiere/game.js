@@ -3,6 +3,7 @@
 // Rendu Three.js chargé depuis le CDN (voir l'importmap de index.html), sons synthétisés en WebAudio.
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
+import { makeGhost, makeStalker } from "./monsters.js";
 
 const $ = (id) => document.getElementById(id);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -10,23 +11,17 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
 
 // --- Réglages du jeu ---------------------------------------------------------
-const ARENA = 30;            // le terrain va de -ARENA à +ARENA sur x et z
+const ARENA = 45;            // le terrain va de -ARENA à +ARENA sur x et z
 const EYE = 1.6;             // hauteur des yeux
 const WALK = 3.2, RUN = 5.6; // vitesses du joueur (m/s)
 const CANDIES = 6;           // bonbons à ramasser pour gagner
-const GHOST_SPEED = 1.7, GHOST_BOOST = 0.35; // vitesse du fantôme, + bonus par bonbon ramassé
+const GHOST_SPEED = 2.1, GHOST_BOOST = 0.4; // vitesse du fantôme, + bonus par bonbon ramassé
 const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
-const LIT_SLOW = 0.15;       // vitesse du fantôme quand la lampe l'éclaire (×)
+const LIT_SLOW = 0.25;       // vitesse du fantôme quand la lampe l'éclaire (×)
 const TORCH = 55;            // puissance de la lampe torche
-const DRAIN = 1 / 70;        // la batterie pleine tient 70 s lampe allumée
-const BATTERIES = 4, CHARGE = 0.4; // piles posées dans le cimetière, et ce que chacune recharge
-
-// Difficulté : multiplie la vitesse du fantôme, l'usure de la batterie, et épaissit la brume
-const LEVELS = {
-  facile:    { name: "Facile",    ghost: 0.7,  drain: 0.6, fog: 0.06 },
-  normal:    { name: "Normal",    ghost: 1,    drain: 1,   fog: 0.075 },
-  cauchemar: { name: "Cauchemar", ghost: 1.35, drain: 1.6, fog: 0.1 },
-};
+const DRAIN = 1 / 28;        // la batterie pleine tient 28 s lampe allumée
+const BATTERIES = 5, CHARGE = 0.35; // piles posées dans le cimetière, et ce que chacune recharge
+const CANDY_GAP = 20;         // distance minimale entre deux bonbons (et depuis le départ)
 
 // --- Moteur ------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -37,7 +32,7 @@ $("stage").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const SKY = 0x05040a;
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.FogExp2(SKY, 0.075);
+scene.fog = new THREE.FogExp2(SKY, 0.045);
 
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
 scene.add(camera); // nécessaire pour que la lampe torche (enfant de la caméra) soit rendue
@@ -53,13 +48,14 @@ const controls = new PointerLockControls(camera, renderer.domElement);
 function lock() { try { const p = renderer.domElement.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch (e) {} }
 
 // --- Lumières ----------------------------------------------------------------
-scene.add(new THREE.HemisphereLight(0x3a3f66, 0x0a0805, 0.5));
-const moon = new THREE.DirectionalLight(0x7d8cc4, 0.5);
+// nuit très sombre et brume légère : sans lampe on ne voit presque rien, avec on voit loin
+scene.add(new THREE.HemisphereLight(0x3a3f66, 0x0a0805, 0.22));
+const moon = new THREE.DirectionalLight(0x7d8cc4, 0.22);
 moon.position.set(-20, 30, -10);
 scene.add(moon);
 
 // Lampe torche accrochée à la caméra
-const torch = new THREE.SpotLight(0xffe2b8, TORCH, 28, 0.42, 0.55, 1.2);
+const torch = new THREE.SpotLight(0xffe2b8, TORCH, 35, 0.42, 0.55, 1.2);
 torch.position.set(0.25, -0.2, 0);
 torch.castShadow = true;
 torch.shadow.mapSize.set(1024, 1024);
@@ -125,7 +121,7 @@ function freeSpot(r) {
 
 // Pierres tombales et croix
 const stone = new THREE.MeshStandardMaterial({ color: 0x5a5a62, roughness: 0.95 });
-for (let i = 0; i < 70; i++) {
+for (let i = 0; i < 160; i++) {
   const [x, z] = freeSpot(0.9);
   const g = new THREE.Group();
   if (Math.random() < 0.7) {
@@ -162,7 +158,7 @@ function branch(parent, len, rad, depth) {
   }
   return pivot;
 }
-for (let i = 0; i < 14; i++) {
+for (let i = 0; i < 32; i++) {
   const [x, z] = freeSpot(1.2);
   const t = new THREE.Group();
   branch(t, rnd(2.5, 3.8), 0.22, 3);
@@ -183,9 +179,21 @@ for (let i = 0; i < CANDIES; i++) {
   const l = new THREE.Mesh(wrapGeo, mat), r = new THREE.Mesh(wrapGeo, mat);
   l.rotation.z = Math.PI / 2; l.position.x = 0.22;
   r.rotation.z = -Math.PI / 2; r.position.x = -0.22;
-  g.add(ball, l, r, new THREE.PointLight(color, 3, 5, 1.5));
+  // la lumière n'est jamais cachée (voir setTaken) : seul l'aspect du bonbon disparaît
+  const look = new THREE.Group(); look.add(ball, l, r);
+  const light = new THREE.PointLight(color, 3, 5, 1.5);
+  g.add(look, light);
+  g.userData = { look, light };
   scene.add(g);
   candies.push(g);
+}
+
+// Cacher une lumière (visible = false) change le nombre de lumières de la scène, ce qui force
+// Three.js à recompiler tous les shaders : petit gel du jeu. On éteint donc la lumière à la place.
+function setTaken(c, taken) {
+  c.userData.taken = taken;
+  c.userData.look.visible = !taken;
+  c.userData.light.intensity = taken ? 0 : 3;
 }
 
 // --- Piles pour la lampe -----------------------------------------------------
@@ -216,11 +224,13 @@ const gate = new THREE.Group();
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 80, 16, 1, true),
     new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.18, fog: false, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
   beam.position.y = 40;
-  const light = new THREE.PointLight(0x7dffb0, 6, 12, 1.2); light.position.set(0, 1.5, 1);
-  gate.add(l, r, top, veil, beam, light);
+  gate.add(l, r, top, veil, beam);
   gate.userData.veil = veil;
 }
 scene.add(gate);
+// lumière de la sortie : toujours dans la scène (éteinte tant que la grille est fermée), pour la même raison que les bonbons
+const gateLight = new THREE.PointLight(0x7dffb0, 0, 12, 1.2);
+scene.add(gateLight);
 let exitOpen = false;
 
 function openExit() {
@@ -229,6 +239,9 @@ function openExit() {
   if (side < 2) gate.position.set(along, 0, side ? edge : -edge), gate.rotation.y = 0;
   else gate.position.set(side === 2 ? edge : -edge, 0, along), gate.rotation.y = Math.PI / 2;
   gate.visible = true;
+  gate.updateMatrixWorld();
+  gate.localToWorld(gateLight.position.set(0, 1.5, 1));
+  gateLight.intensity = 6;
   showMsg("La grille s'est ouverte… cours vers la lumière verte !");
   Sfx.tone(110, 1.6, "sawtooth", 0.12, 70); // grincement
 }
@@ -239,19 +252,13 @@ function showMsg(text) {
   clearTimeout(msgTimer); msgTimer = setTimeout(() => ($("msg").hidden = true), 3500);
 }
 
-// --- Fantôme -----------------------------------------------------------------
-const ghost = new THREE.Group();
-const ghostSheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0.5, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-{
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), ghostSheet); head.position.y = 1.75;
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 24, 1, true), ghostSheet); body.position.y = 1.05;
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1020 });
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat), eyeR = eyeL.clone();
-  eyeL.position.set(-0.16, 1.8, 0.4); eyeR.position.set(0.16, 1.8, 0.4); // le fantôme regarde vers +z
-  const glow = new THREE.PointLight(0xff2030, 2, 6, 1.5); glow.position.set(0, 1.8, 0.8);
-  ghost.add(head, body, eyeL, eyeR, glow);
-}
-scene.add(ghost);
+// --- Monstre (voir monsters.js) ---------------------------------------------
+// "rodeur" : la créature décharnée (par défaut) · "fantome" : le premier monstre, gardé de côté.
+// Pour essayer l'autre : games/cimetiere/index.html?monstre=fantome
+const MONSTER = new URLSearchParams(location.search).get("monstre") === "fantome" ? "fantome" : "rodeur";
+const monster = (MONSTER === "fantome" ? makeGhost : makeStalker)(THREE);
+const beast = monster.root;
+scene.add(beast);
 
 // --- Sons (WebAudio, aucun fichier) -------------------------------------------
 const Sfx = {
@@ -263,10 +270,10 @@ const Sfx = {
     const c = this.ctx = new AC();
     this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(c.destination);
     // bruit blanc réutilisable
-    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-    const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // vent : bruit filtré dont la fréquence ondule
-    const wind = c.createBufferSource(); wind.buffer = this.noise; wind.loop = true;
+    const wind = c.createBufferSource(); wind.buffer = this.noiseBuf; wind.loop = true;
     const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 400; bp.Q.value = 0.8;
     const lfo = c.createOscillator(), lfoG = c.createGain(); lfo.frequency.value = 0.08; lfoG.gain.value = 250;
     lfo.connect(lfoG).connect(bp.frequency);
@@ -294,9 +301,28 @@ const Sfx = {
   hiss(dur, vol, freq, type = "lowpass") {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; f.type = type; f.frequency.value = freq;
+    s.buffer = this.noiseBuf; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + dur);
+  },
+  // bruit filtré avec attaque réglable : souffles, craquements, raclements
+  noise(dur, vol, freq, { type = "bandpass", q = 1, at = 0, attack = 0.005, slideTo, dest = this.out } = {}) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t);
+    if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(dest); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  },
+  filter(type, freq, dest = this.out, q = 1) {
+    const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; f.connect(dest); return f;
+  },
+  // distorsion (saturation) pour les cris
+  shaper(amount, dest = this.out) {
+    const w = this.ctx.createWaveShaper(), n = 1024, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) curve[i] = Math.tanh((i / (n - 1) * 2 - 1) * amount);
+    w.curve = curve; w.connect(dest); return w;
   },
   // son 3D : un nœud qui fait venir le son de (x, y, z) dans le cimetière
   at(x, y, z) {
@@ -321,26 +347,19 @@ const Sfx = {
     const d = this.at(v.x, v.y, v.z);
     this.tone(1568, 0.6, "sine", 0.25, null, 0, d); this.tone(2349, 0.5, "sine", 0.15, null, 0.12, d);
   },
-  moan(v) {
-    if (!this.ctx) return;
-    const d = this.at(v.x, v.y + 1.6, v.z);
-    this.tone(rnd(260, 320), 1.8, "sine", 0.5, 150, 0, d); this.tone(rnd(330, 380), 1.5, "triangle", 0.2, 180, 0.15, d);
-  },
+  // voix du monstre (définies dans monsters.js), sans erreur si l'audio n'est pas prêt
+  voice(name, pos) { if (this.ctx && monster.voice[name]) monster.voice[name](this, pos); },
   step(run) { this.hiss(0.09, run ? 0.25 : 0.15, 700); },
   heart() { this.tone(62, 0.18, "sine", 0.6, 40); this.tone(58, 0.16, "sine", 0.45, 38, 0.22); },
   pickup() { this.tone(880, 0.25, "triangle", 0.2, 1320); this.tone(1320, 0.35, "triangle", 0.15, 1760, 0.1); },
   thunder(at) {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; s.loop = true; f.type = "lowpass"; f.frequency.value = 180;
+    s.buffer = this.noiseBuf; s.loop = true; f.type = "lowpass"; f.frequency.value = 180;
     g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
     s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 3);
   },
   win() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.6, "triangle", 0.18, null, i * 0.15)); },
-  scream() {
-    [600, 640, 910].forEach((f) => this.tone(f, 1.3, "sawtooth", 0.18, 180));
-    this.hiss(1.3, 0.7, 1200, "highpass");
-  },
 };
 try { Sfx.muted = localStorage.getItem("cimetiere.muted") === "1"; } catch (e) {}
 function syncMute() { $("mute").classList.toggle("off", Sfx.muted); }
@@ -349,39 +368,40 @@ $("mute").onclick = () => { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); $(
 
 // --- État de la partie -------------------------------------------------------
 let state = "menu"; // menu | play | pause | dying | over
-let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, chimeT = 0, moanT = 0, bob = 0;
-let level = "normal", best = 0;
-try { const l = localStorage.getItem("cimetiere.level"); if (LEVELS[l]) level = l; } catch (e) {}
+let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, chimeT = 0, idleT = 0, spotT = 0, wasLit = false, bob = 0;
+let best = 0;
+try { best = +localStorage.getItem("cimetiere.best") || 0; } catch (e) {}
 const keys = {};
 
-// un record par difficulté
-function setLevel(l) {
-  level = l;
-  try { localStorage.setItem("cimetiere.level", l); } catch (e) {}
-  try { best = +localStorage.getItem("cimetiere.best." + l) || 0; } catch (e) { best = 0; }
-  document.querySelectorAll("#levels button").forEach((b) => b.classList.toggle("on", b.dataset.level === l));
-  showBest();
-}
-function showBest() {
-  $("best1").textContent = $("best2").textContent = (best ? fmt(best) : "—") + " (" + LEVELS[level].name + ")";
-}
-document.querySelectorAll("#levels button").forEach((b) => (b.onclick = () => { setLevel(b.dataset.level); b.blur(); }));
-setLevel(level);
+function showBest() { $("best1").textContent = $("best2").textContent = best ? fmt(best) : "—"; }
+showBest();
 $("total").textContent = CANDIES;
 
 function reset() {
   got = 0; elapsed = 0; stamina = 1; battery = 1; dieT = 0;
   camera.position.set(0, EYE, 0);
   camera.rotation.set(0, 0, 0);
-  candies.forEach((c) => { const [x, z] = freeSpot(0.6); c.position.set(x, 0.8, z); c.visible = true; });
+  // bonbons éparpillés : on cherche des places loin du départ et loin les uns des autres
+  const placed = [{ x: 0, z: 0 }];
+  candies.forEach((c) => {
+    let x, z, gap = CANDY_GAP;
+    for (let tries = 0; ; tries++) {
+      [x, z] = freeSpot(0.6);
+      if (placed.every((o) => Math.hypot(o.x - x, o.z - z) > gap)) break;
+      if (tries % 50 === 49) gap *= 0.85; // si la carte est trop pleine, on relâche un peu la contrainte
+    }
+    placed.push({ x, z });
+    c.position.set(x, 0.8, z);
+    setTaken(c, false);
+  });
   batteries.forEach((b) => { const [x, z] = freeSpot(0.6); b.position.set(x, 0.4, z); b.visible = true; });
   // le fantôme apparaît loin du joueur
   const a = Math.random() * Math.PI * 2;
-  ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
+  beast.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
+  monster.reset();
   torchOn = true;
-  exitOpen = false; gate.visible = false; $("msg").hidden = true;
+  exitOpen = false; gate.visible = false; gateLight.intensity = 0; $("msg").hidden = true;
   boltWait = rnd(6, 14);
-  scene.fog.density = LEVELS[level].fog;
   $("got").textContent = 0;
 }
 
@@ -390,19 +410,19 @@ function start() {
   reset();
   state = "play";
   ["menu", "over", "pause"].forEach((id) => ($(id).hidden = true));
-  $("hud").hidden = $("cross").hidden = false;
+  $("hud").hidden = $("cross").hidden = $("stam").hidden = false;
   lock();
 }
 
 function end(won) {
   state = "over";
   controls.unlock();
-  $("hud").hidden = $("cross").hidden = $("msg").hidden = true;
+  $("hud").hidden = $("cross").hidden = $("msg").hidden = $("stam").hidden = true;
   $("overTitle").textContent = won ? "TU T'EN ES SORTI" : "IL T'A EU";
   $("overTitle").classList.toggle("dead", !won);
-  $("overScore").textContent = (won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`) + " · " + LEVELS[level].name;
+  $("overScore").textContent = won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`;
   const record = won && (!best || elapsed < best);
-  if (record) { best = elapsed; try { localStorage.setItem("cimetiere.best." + level, best); } catch (e) {} }
+  if (record) { best = elapsed; try { localStorage.setItem("cimetiere.best", best); } catch (e) {} }
   $("newbest").hidden = !record;
   showBest();
   $("over").hidden = false;
@@ -412,7 +432,7 @@ function end(won) {
 function die() {
   state = "dying"; dieT = 0;
   controls.unlock();
-  Sfx.scream();
+  Sfx.voice("scream");
   $("flash").classList.add("on");
   setTimeout(() => $("flash").classList.remove("on"), 120);
 }
@@ -438,7 +458,7 @@ addEventListener("keyup", (e) => { keys[e.code] = false; });
 addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
 
 // --- Boucle ------------------------------------------------------------------
-const tmp = new THREE.Vector3(), look = new THREE.Vector3(), toGhost = new THREE.Vector3();
+const tmp = new THREE.Vector3(), look = new THREE.Vector3(), toBeast = new THREE.Vector3();
 let last = performance.now();
 
 function update(dt, t) {
@@ -472,11 +492,11 @@ function update(dt, t) {
 
   // bonbons : ils flottent, tournent, et se ramassent en passant dessus
   candies.forEach((c, i) => {
-    if (!c.visible) return;
+    if (c.userData.taken) return;
     c.position.y = 0.8 + Math.sin(t * 2 + i) * 0.12;
     c.rotation.y += dt * 1.5;
     if (Math.hypot(c.position.x - p.x, c.position.z - p.z) < 1) {
-      c.visible = false; got++;
+      setTaken(c, true); got++;
       $("got").textContent = got;
       Sfx.pickup();
       if (got === CANDIES) openExit();
@@ -494,7 +514,7 @@ function update(dt, t) {
       Sfx.tone(660, 0.12, "square", 0.12); Sfx.tone(990, 0.2, "square", 0.1, null, 0.08);
     }
   });
-  if (torchOn) battery = Math.max(0, battery - DRAIN * LEVELS[level].drain * dt);
+  if (torchOn) battery = Math.max(0, battery - DRAIN * dt);
   if (battery <= 0 && torchOn) { torchOn = false; Sfx.tone(300, 0.3, "sawtooth", 0.15, 80); }
 
   // sortie : il suffit de l'atteindre
@@ -503,19 +523,22 @@ function update(dt, t) {
     if (Math.hypot(gate.position.x - p.x, gate.position.z - p.z) < 1.8) { end(true); return; }
   }
 
-  // fantôme : fonce droit sur le joueur à travers les tombes, de plus en plus vite
-  // pris dans le faisceau de la lampe, il se fige presque et brille
+  // monstre : fonce droit sur le joueur à travers les tombes, de plus en plus vite
+  // pris dans le faisceau de la lampe, il se fige presque
   camera.getWorldDirection(look);
-  toGhost.set(ghost.position.x - p.x, ghost.position.y + 1.3 - p.y, ghost.position.z - p.z);
-  const lit = torchOn && toGhost.length() < 22 && look.angleTo(toGhost) < torch.angle * 0.9;
-  ghostSheet.emissiveIntensity += ((lit ? 1.8 : 0.5) - ghostSheet.emissiveIntensity) * Math.min(1, dt * 8);
-  tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
+  toBeast.set(beast.position.x - p.x, beast.position.y + monster.center - p.y, beast.position.z - p.z);
+  const lit = torchOn && toBeast.length() < 22 && look.angleTo(toBeast) < torch.angle * 0.9;
+  tmp.set(p.x - beast.position.x, 0, p.z - beast.position.z);
   const dist = tmp.length();
-  const speed = (GHOST_SPEED + GHOST_BOOST * got) * LEVELS[level].ghost * (lit ? LIT_SLOW : 1);
-  ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
-  if (lit) { ghost.position.x += rnd(-0.03, 0.03); ghost.position.z += rnd(-0.03, 0.03); } // il tremble
-  ghost.position.y = Math.sin(t * 1.7) * 0.15;
-  ghost.lookAt(p.x, ghost.position.y, p.z);
+  const ev = monster.update(dt, t, lit, dist);
+  const speed = (GHOST_SPEED + GHOST_BOOST * got) * (lit ? LIT_SLOW : ev.pace);
+  beast.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
+  beast.lookAt(p.x, beast.position.y, p.z);
+  if (ev.step) Sfx.voice("step", beast.position);
+  if (ev.crack) Sfx.voice("crack", beast.position);
+  spotT -= dt;
+  if (lit && !wasLit && spotT <= 0) { Sfx.voice("spotted", beast.position); spotT = 4; } // la lampe le surprend
+  wasLit = lit;
   if (dist < CATCH && state === "play") die();
 
   // lampe : grésille quand le fantôme approche ou que la batterie est presque vide, cœur qui bat plus vite
@@ -527,20 +550,21 @@ function update(dt, t) {
     if (heartT <= 0) { Sfx.heart(); heartT = 1.3 - fear; }
   }
 
-  // sons 3D : le bonbon le plus proche tinte, le fantôme gémit de temps en temps
+  // sons 3D : le bonbon le plus proche tinte, le monstre respire / gémit
   Sfx.listen(p, look);
   chimeT -= dt;
   if (chimeT <= 0) {
     chimeT = 1.6;
     let near = null, nd = Infinity;
-    candies.forEach((c) => { const d = c.visible && c.position.distanceTo(p); if (d && d < nd) { nd = d; near = c; } });
+    candies.forEach((c) => { const d = !c.userData.taken && c.position.distanceTo(p); if (d && d < nd) { nd = d; near = c; } });
     if (near) Sfx.chime(near.position);
   }
-  moanT -= dt;
-  if (moanT <= 0) { moanT = rnd(4, 8); Sfx.moan(ghost.position); }
+  idleT -= dt;
+  if (idleT <= 0) { idleT = rnd(...monster.voice.idleEvery); if (dist < 35) Sfx.voice("idle", beast.position); }
 
   storm(dt);
   $("stam").firstChild.style.width = stamina * 100 + "%";
+  $("stam").classList.toggle("low", stamina < 0.25);
   $("batt").firstChild.style.width = battery * 100 + "%";
   $("batt").classList.toggle("low", battery < 0.15);
   elapsed += dt;
@@ -548,12 +572,13 @@ function update(dt, t) {
 }
 
 function dying(dt) {
-  // screamer : le fantôme se colle au visage, la caméra tremble
+  // screamer : le monstre se colle au visage, la caméra tremble
   dieT += dt;
-  camera.getWorldDirection(tmp);
-  ghost.position.copy(camera.position).addScaledVector(tmp, 0.9);
-  ghost.position.y = camera.position.y - 1.75;
-  ghost.lookAt(camera.position.x, ghost.position.y, camera.position.z);
+  monster.scare(dt, dieT);
+  camera.getWorldDirection(tmp); tmp.y = 0; tmp.normalize();
+  beast.position.copy(camera.position).addScaledVector(tmp, 0.55 + monster.face.z);
+  beast.position.y = camera.position.y - monster.face.y;
+  beast.lookAt(camera.position.x, beast.position.y, camera.position.z);
   camera.position.x += rnd(-0.03, 0.03); camera.position.z += rnd(-0.03, 0.03);
   torch.intensity = Math.random() < 0.5 ? TORCH : 0;
   if (dieT > 1.3) end(false);
@@ -568,5 +593,6 @@ function loop(now) {
   renderer.render(scene, camera);
   requestAnimationFrame(loop);
 }
+renderer.compile(scene, camera); // la sortie est encore visible ici : ses shaders sont prêts d'avance
 reset();
 requestAnimationFrame(loop);
