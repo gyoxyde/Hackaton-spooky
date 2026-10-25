@@ -15,6 +15,7 @@ body { background: #000; overflow: hidden; }
 #stam i, #batt i { display: block; height: 100%; width: 100%; background: var(--orange); }
 #batt i { background: #5fff7a; }
 #batt.low i { background: var(--blood); animation: blink .5s steps(1) infinite; }
+#msg { position: fixed; top: 18%; left: 0; right: 0; z-index: 4; margin: 0; padding: 0 1rem; font-size: 1.3rem; color: #7dffb0; text-shadow: 0 0 12px #1f8f50, 0 0 4px #000; }
 #cross { position: fixed; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; z-index: 4; border-radius: 50%; background: rgba(255,255,255,.5); }
 
 .icon-btn {
