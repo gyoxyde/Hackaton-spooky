@@ -197,6 +197,41 @@ const batteries = [];
   }
 }
 
+// --- Sortie : apparaît quand tous les bonbons sont ramassés ------------------
+const gate = new THREE.Group();
+{
+  const pillar = new THREE.BoxGeometry(0.5, 3, 0.5);
+  const l = new THREE.Mesh(pillar, stone), r = new THREE.Mesh(pillar, stone), top = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.4, 0.5), stone);
+  l.position.set(-1.2, 1.5, 0); r.position.set(1.2, 1.5, 0); top.position.y = 3.1;
+  const veil = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 2.9), new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
+  veil.position.y = 1.45;
+  // colonne de lumière visible de loin, à travers la brume
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 80, 16, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x7dffb0, transparent: true, opacity: 0.18, fog: false, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  beam.position.y = 40;
+  const light = new THREE.PointLight(0x7dffb0, 6, 12, 1.2); light.position.set(0, 1.5, 1);
+  gate.add(l, r, top, veil, beam, light);
+  gate.userData.veil = veil;
+}
+scene.add(gate);
+let exitOpen = false;
+
+function openExit() {
+  exitOpen = true;
+  const side = Math.floor(Math.random() * 4), along = rnd(-ARENA * 0.6, ARENA * 0.6), edge = ARENA - 0.8;
+  if (side < 2) gate.position.set(along, 0, side ? edge : -edge), gate.rotation.y = 0;
+  else gate.position.set(side === 2 ? edge : -edge, 0, along), gate.rotation.y = Math.PI / 2;
+  gate.visible = true;
+  showMsg("La grille s'est ouverte… cours vers la lumière verte !");
+  Sfx.tone(110, 1.6, "sawtooth", 0.12, 70); // grincement
+}
+
+let msgTimer = 0;
+function showMsg(text) {
+  $("msg").textContent = text; $("msg").hidden = false;
+  clearTimeout(msgTimer); msgTimer = setTimeout(() => ($("msg").hidden = true), 3500);
+}
+
 // --- Fantôme -----------------------------------------------------------------
 const ghost = new THREE.Group();
 const ghostSheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0.5, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
@@ -298,6 +333,7 @@ function reset() {
   const a = Math.random() * Math.PI * 2;
   ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
   torchOn = true;
+  exitOpen = false; gate.visible = false; $("msg").hidden = true;
   boltWait = rnd(6, 14);
   $("got").textContent = 0;
 }
@@ -314,7 +350,7 @@ function start() {
 function end(won) {
   state = "over";
   controls.unlock();
-  $("hud").hidden = $("cross").hidden = true;
+  $("hud").hidden = $("cross").hidden = $("msg").hidden = true;
   $("overTitle").textContent = won ? "TU T'EN ES SORTI" : "IL T'A EU";
   $("overTitle").classList.toggle("dead", !won);
   $("overScore").textContent = won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`;
@@ -396,7 +432,7 @@ function update(dt, t) {
       c.visible = false; got++;
       $("got").textContent = got;
       Sfx.pickup();
-      if (got === CANDIES) end(true);
+      if (got === CANDIES) openExit();
     }
   });
 
@@ -413,6 +449,12 @@ function update(dt, t) {
   });
   if (torchOn) battery = Math.max(0, battery - DRAIN * dt);
   if (battery <= 0 && torchOn) { torchOn = false; Sfx.tone(300, 0.3, "sawtooth", 0.15, 80); }
+
+  // sortie : il suffit de l'atteindre
+  if (exitOpen) {
+    gate.userData.veil.material.opacity = 0.35 + Math.sin(t * 4) * 0.12;
+    if (Math.hypot(gate.position.x - p.x, gate.position.z - p.z) < 1.8) { end(true); return; }
+  }
 
   // fantôme : fonce droit sur le joueur à travers les tombes, de plus en plus vite
   // pris dans le faisceau de la lampe, il se fige presque et brille
