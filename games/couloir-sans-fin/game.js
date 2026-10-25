@@ -123,6 +123,64 @@ const Sfx = (() => {
   function play(name) { if (ctx && sounds[name]) sounds[name](); }
 
 
+  // --- Musique : boîte à musique en la mineur, de plus en plus rapide -------
+  // Mélodie en demi-temps (0 = silence), MIDI.
+  const MELODY = [69, 72, 76, 72, 77, 76, 72, 0, 69, 72, 76, 81, 80, 76, 71, 0,
+                  69, 72, 76, 72, 77, 76, 72, 69, 68, 71, 74, 71, 69, 0, 0, 0];
+  const BASS = [45, 45, 41, 41, 40, 40, 45, 44];
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  let mus = null, tempo = 1;
+
+  function bell(f, t, vol, dur) {
+    osc("sine", f, f, t, dur, vol);
+    osc("triangle", f * 2.01, f * 2.01, t, dur * 0.4, vol * 0.25);
+  }
+  function startMusic() {
+    if (!ctx || mus) return;
+    mus = { step: 0, next: ctx.currentTime + 0.1 };
+    mus.timer = setInterval(() => {
+      const beat = 0.24 / tempo;
+      while (mus && mus.next < ctx.currentTime + 0.15) {
+        const i = mus.step % MELODY.length, t = mus.next;
+        const m = MELODY[i];
+        // désaccord léger qui grandit avec la vitesse : la boîte à musique se dérègle
+        const wob = 1 + (Math.random() - 0.5) * 0.012 * tempo;
+        if (m) bell(hz(m) * wob, t, 0.11, 0.9);
+        if (i % 4 === 0) { const b = hz(BASS[(i / 4) % BASS.length]); osc("triangle", b, b, t, beat * 3.5, 0.13); }
+        if (tempo > 1.6 && i % 2 === 1) noise(t, 0.04, 0.05, "highpass", 6000, 4000);
+        mus.step++; mus.next += beat;
+      }
+    }, 25);
+  }
+  function stopMusic() { if (mus) { clearInterval(mus.timer); mus = null; } }
+  function setTempo(k) { tempo = k; }
+
+  // Coup orchestral dissonant au moment du screamer, puis la boîte à musique qui meurt.
+  function stinger() {
+    if (!ctx) return;
+    const t = ctx.currentTime;
+    const f = ctx.createBiquadFilter(); f.type = "lowpass";
+    f.frequency.setValueAtTime(400, t); f.frequency.exponentialRampToValueAtTime(6000, t + 0.08);
+    f.frequency.exponentialRampToValueAtTime(300, t + 2.5);
+    const gn = ctx.createGain();
+    gn.gain.setValueAtTime(0.0001, t); gn.gain.exponentialRampToValueAtTime(0.5, t + 0.02);
+    gn.gain.exponentialRampToValueAtTime(0.0001, t + 2.8);
+    f.connect(gn); gn.connect(master);
+    // grappe de demi-tons (cordes stridentes) + octave grave
+    [57, 58, 59, 63, 64, 70, 71, 45, 46].forEach((m) => {
+      [-0.08, 0.08].forEach((det) => {
+        const o = ctx.createOscillator(); o.type = "sawtooth";
+        o.frequency.setValueAtTime(hz(m + det), t);
+        o.frequency.exponentialRampToValueAtTime(hz(m + det - 1.5), t + 2.8);   // tout glisse vers le bas
+        o.connect(f); o.start(t); o.stop(t + 2.9);
+      });
+    });
+    // timbale
+    osc("sine", 70, 35, t, 1.2, 0.9); noise(t, 0.3, 0.5, "lowpass", 600, 80);
+    // la boîte à musique ralentit et se désaccorde
+    [76, 72, 69, 68, 64].forEach((m, i) => bell(hz(m) * (1 - i * 0.025), t + 1.3 + i * (0.35 + i * 0.12), 0.12, 1.4));
+  }
+
   function startDrone() {
     if (!ctx || drone) return;
     const gn = ctx.createGain(); gn.gain.value = 0.05;
@@ -143,7 +201,7 @@ const Sfx = (() => {
     if (master) master.gain.value = muted ? 0 : 0.8;
     return muted;
   }
-  return { init, play, startDrone, stopDrone, toggle, get muted() { return muted; } };
+  return { init, play, startDrone, stopDrone, startMusic, stopMusic, setTempo, stinger, toggle, get muted() { return muted; } };
 })();
 
 // --- État de la partie ------------------------------------------------------
@@ -242,14 +300,14 @@ $("play").addEventListener("click", start);
 $("again").addEventListener("click", start);
 
 function start() {
-  Sfx.init(); Sfx.startDrone();
+  Sfx.init(); Sfx.startDrone(); Sfx.startMusic();
   reset(); state = "play";
   $("menu").hidden = true; $("over").hidden = true;
 }
 
 function die() {
   state = "dead"; deathT = 0; shake = 1;
-  Sfx.stopDrone(); Sfx.play("scream");
+  Sfx.stopDrone(); Sfx.stopMusic(); Sfx.play("scream"); Sfx.stinger();
   const m = Math.floor(dist);
   const record = m > best;
   if (record) { best = m; try { localStorage.setItem("couloir.best", best); } catch (e) {} }
@@ -266,6 +324,7 @@ function update(dt) {
   if (state !== "play") { dist = (dist || 0) + dt * 3; camX = Math.sin(dist * 0.1) * 0.3; return; }   // menu : lente dérive
 
   speed = Math.min(36, 12 + dist * 0.012);
+  Sfx.setTempo(speed / 12 * 0.6 + 0.4);
   const dz = speed * dt;
   dist += dz;
 
