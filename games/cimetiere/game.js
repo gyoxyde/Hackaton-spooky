@@ -17,6 +17,8 @@ const CANDIES = 6;           // bonbons à ramasser pour gagner
 const GHOST_SPEED = 1.7, GHOST_BOOST = 0.35; // vitesse du fantôme, + bonus par bonbon ramassé
 const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
 const TORCH = 55;            // puissance de la lampe torche
+const DRAIN = 1 / 70;        // la batterie pleine tient 70 s lampe allumée
+const BATTERIES = 4, CHARGE = 0.4; // piles posées dans le cimetière, et ce que chacune recharge
 
 // --- Moteur ------------------------------------------------------------------
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -178,6 +180,22 @@ for (let i = 0; i < CANDIES; i++) {
   candies.push(g);
 }
 
+// --- Piles pour la lampe -----------------------------------------------------
+const batteries = [];
+{
+  const body = new THREE.MeshStandardMaterial({ color: 0x3dff6a, emissive: 0x1fbf45, emissiveIntensity: 1.4 });
+  const cap = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8, roughness: 0.3 });
+  for (let i = 0; i < BATTERIES; i++) {
+    const g = new THREE.Group();
+    const cell = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 12), body);
+    const tip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.05, 8), cap); tip.position.y = 0.17;
+    g.add(cell, tip);
+    g.rotation.z = 0.5;
+    scene.add(g);
+    batteries.push(g);
+  }
+}
+
 // --- Fantôme -----------------------------------------------------------------
 const ghost = new THREE.Group();
 {
@@ -260,7 +278,7 @@ $("mute").onclick = () => { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); $(
 
 // --- État de la partie -------------------------------------------------------
 let state = "menu"; // menu | play | pause | dying | over
-let got = 0, elapsed = 0, stamina = 1, dieT = 0, heartT = 0, stepT = 0, bob = 0;
+let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, bob = 0;
 let best = 0;
 try { best = +localStorage.getItem("cimetiere.best") || 0; } catch (e) {}
 const keys = {};
@@ -270,10 +288,11 @@ showBest();
 $("total").textContent = CANDIES;
 
 function reset() {
-  got = 0; elapsed = 0; stamina = 1; dieT = 0;
+  got = 0; elapsed = 0; stamina = 1; battery = 1; dieT = 0;
   camera.position.set(0, EYE, 0);
   camera.rotation.set(0, 0, 0);
   candies.forEach((c) => { const [x, z] = freeSpot(0.6); c.position.set(x, 0.8, z); c.visible = true; });
+  batteries.forEach((b) => { const [x, z] = freeSpot(0.6); b.position.set(x, 0.4, z); b.visible = true; });
   // le fantôme apparaît loin du joueur
   const a = Math.random() * Math.PI * 2;
   ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
@@ -328,7 +347,7 @@ addEventListener("keydown", (e) => {
   keys[e.code] = true;
   const k = e.key.toLowerCase(); // e.key pour M et F : suit la disposition du clavier (AZERTY / QWERTY)
   if (k === "m") { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); }
-  if (k === "f" && state === "play") { torchOn = !torchOn; Sfx.tone(1800, 0.04, "square", 0.1); }
+  if (k === "f" && state === "play" && battery > 0) { torchOn = !torchOn; Sfx.tone(1800, 0.04, "square", 0.1); }
   if (e.code === "Enter" && (state === "menu" || state === "over")) start();
 });
 addEventListener("keyup", (e) => { keys[e.code] = false; });
@@ -380,6 +399,20 @@ function update(dt, t) {
     }
   });
 
+  // piles : rechargent la lampe
+  batteries.forEach((b, i) => {
+    if (!b.visible) return;
+    b.position.y = 0.4 + Math.sin(t * 2.5 + i) * 0.08;
+    b.rotation.y += dt * 2;
+    if (Math.hypot(b.position.x - p.x, b.position.z - p.z) < 1) {
+      b.visible = false;
+      battery = Math.min(1, battery + CHARGE);
+      Sfx.tone(660, 0.12, "square", 0.12); Sfx.tone(990, 0.2, "square", 0.1, null, 0.08);
+    }
+  });
+  if (torchOn) battery = Math.max(0, battery - DRAIN * dt);
+  if (battery <= 0 && torchOn) { torchOn = false; Sfx.tone(300, 0.3, "sawtooth", 0.15, 80); }
+
   // fantôme : fonce droit sur le joueur à travers les tombes, de plus en plus vite
   tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
   const dist = tmp.length();
@@ -388,9 +421,10 @@ function update(dt, t) {
   ghost.lookAt(p.x, ghost.position.y, p.z);
   if (dist < CATCH && state === "play") die();
 
-  // lampe : grésille quand le fantôme approche, cœur qui bat plus vite
+  // lampe : grésille quand le fantôme approche ou que la batterie est presque vide, cœur qui bat plus vite
   const fear = clamp(1 - dist / 18, 0, 1);
-  torch.intensity = torchOn ? TORCH * (fear > 0.5 && Math.random() < fear * 0.25 ? 0.15 : 1) : 0;
+  const flicker = (fear > 0.5 && Math.random() < fear * 0.25) || (battery < 0.15 && Math.random() < 0.12);
+  torch.intensity = torchOn ? TORCH * (flicker ? 0.15 : 1) * (battery < 0.15 ? 0.6 : 1) : 0;
   if (fear > 0) {
     heartT -= dt;
     if (heartT <= 0) { Sfx.heart(); heartT = 1.3 - fear; }
@@ -398,6 +432,8 @@ function update(dt, t) {
 
   storm(dt);
   $("stam").firstChild.style.width = stamina * 100 + "%";
+  $("batt").firstChild.style.width = battery * 100 + "%";
+  $("batt").classList.toggle("low", battery < 0.15);
   elapsed += dt;
   $("time").textContent = fmt(elapsed);
 }
