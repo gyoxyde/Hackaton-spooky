@@ -208,6 +208,7 @@ const Sfx = (() => {
 const LANES = [-1, 0, 1];
 let state = "menu";
 let dist, speed, lane, jumpY, jumpV, jumpG = 15, slideT, slideAge, slideHeld = false, obstacles, nextRow, candies, deathT, stepAcc, beatAcc, shake, flash;
+let junction, prevRoom, nextJ, pendingTurn;   // salle de virage à venir / celle qu'on vient de passer
 let best = 0;
 try { best = +localStorage.getItem("couloir.best") || 0; } catch (e) {}
 
@@ -217,6 +218,7 @@ trapImg.src = "../pumpkin-hunt/img/beartrap.png";
 function reset() {
   dist = 0; speed = 12; lane = 0; camX = 0; jumpY = 0; jumpV = 0; slideT = 0; slideAge = 0;
   obstacles = []; nextRow = 30; candies = 0; deathT = 0; stepAcc = 0; beatAcc = 0; shake = 0; flash = 0;
+  junction = null; prevRoom = null; nextJ = 140 + Math.random() * 60; pendingTurn = 0; yaw = 0;
 }
 reset();
 
@@ -240,6 +242,8 @@ function spawnRow(z) {
 
 // --- Entrées ----------------------------------------------------------------
 function move(dir) {
+  // près d'une salle de virage, gauche/droite sert à tourner (on peut appuyer un peu en avance)
+  if (junction && junction.sides[dir > 0 ? "R" : "L"] && junction.z + WALL < 14) { pendingTurn = dir; return; }
   const nl = Math.max(-1, Math.min(1, lane + dir));
   if (nl !== lane) { lane = nl; Sfx.play("swap"); }
 }
@@ -319,6 +323,24 @@ function die() {
 }
 
 // --- Logique ----------------------------------------------------------------
+function newJunction() {
+  const r = Math.random();
+  const sides = r < 0.38 ? { L: true, R: false } : r < 0.76 ? { L: false, R: true } : { L: true, R: true };
+  junction = { z: FAR + 12, sides: { F: false, B: true, ...sides } };
+}
+
+// On change de repère : la nouvelle direction devient "devant", la caméra pivote ensuite de 90° vers elle.
+function turn(dir) {
+  const J = junction.z, s = junction.sides;
+  const sides = dir > 0 ? { F: s.R, R: s.B, B: s.L, L: s.F } : { F: s.L, L: s.B, B: s.R, R: s.F };
+  prevRoom = { z: dir > 0 ? -camX : camX, sides };
+  camX = Math.max(-1.4, Math.min(1.4, dir > 0 ? J : -J));
+  lane = 0; yaw = -dir * Math.PI / 2;
+  junction = null; pendingTurn = 0; obstacles = [];
+  nextRow = 14; nextJ = 160 + Math.random() * 120;
+  Sfx.play("slide");
+}
+
 function update(dt) {
   if (state === "dead") { deathT += dt; shake *= 0.94; return; }
   if (state !== "play") { dist = (dist || 0) + dt * 3; camX = Math.sin(dist * 0.1) * 0.3; return; }   // menu : lente dérive
@@ -346,7 +368,19 @@ function update(dt) {
   beatAcc += dt;
   if (beatAcc > Math.max(0.45, 1.3 - speed * 0.025)) { beatAcc = 0; Sfx.play("beat"); }
 
+  yaw *= Math.max(0, 1 - dt * 9);
+  if (prevRoom && (prevRoom.z -= dz) < -45) prevRoom = null;
+  nextJ -= dz;
+  if (!junction && nextJ <= 0) newJunction();
+  if (junction) {
+    junction.z -= dz;
+    const wall = junction.z + WALL;   // distance au mur du fond
+    if (pendingTurn && wall <= 4.2) turn(pendingTurn);
+    else if (wall < 0.6) return die();
+  }
+
   nextRow -= dz;
+  if (nextRow <= 0 && junction && junction.z - 16 < FAR) nextRow = 5;   // pas d'obstacle juste avant un virage
   if (nextRow <= 0) {
     spawnRow(FAR);
     nextRow = speed * (0.75 + Math.random() * 0.55);   // au moins 0,75 s pour réagir
@@ -414,9 +448,50 @@ function corridorPiece(ox, oz, ux, uz, a, b, phase, t, lit) {
   }
 }
 
+// Salle de virage centrée en (0, cz). sides = côtés ouverts { F, B, L, R }. skip = côté relié au couloir principal.
+function drawRoom(room, skip, t, arrow) {
+  const cz = room.z, S = room.sides, Wl = WALL;
+  for (const [x0, x1] of [[-Wl, 0], [0, Wl]]) for (const [z0, z1] of [[cz - Wl, cz], [cz, cz + Wl]]) {
+    addPoly([[x0, 0, z0], [x1, 0, z0], [x1, 0, z1], [x0, 0, z1]], 66, 44, 38, 0.55);
+    addPoly([[x0, CEIL, z0], [x1, CEIL, z0], [x1, CEIL, z1], [x0, CEIL, z1]], 30, 22, 26, 0.55);
+  }
+  const walls = {
+    F: [[-Wl, cz + Wl], [Wl, cz + Wl]], B: [[Wl, cz - Wl], [-Wl, cz - Wl]],
+    L: [[-Wl, cz - Wl], [-Wl, cz + Wl]], R: [[Wl, cz + Wl], [Wl, cz - Wl]],
+  };
+  const dirs = { F: [0, 1], B: [0, -1], L: [-1, 0], R: [1, 0] };
+  for (const k of ["F", "B", "L", "R"]) {
+    if (k === skip) continue;
+    const [[ax, az], [bx, bz]] = walls[k];
+    if (!S[k]) {
+      for (let i = 0; i < 2; i++) {
+        const u0 = i / 2, u1 = (i + 1) / 2;
+        const A = [ax + (bx - ax) * u0, az + (bz - az) * u0], B = [ax + (bx - ax) * u1, az + (bz - az) * u1];
+        addPoly([[A[0], 0, A[1]], [A[0], CEIL, A[1]], [B[0], CEIL, B[1]], [B[0], 0, B[1]]], 70, 56, 64, 0.6);
+      }
+    } else {
+      const [ux, uz] = dirs[k];
+      corridorPiece(ux * Wl, cz + uz * Wl, ux, uz, 0, 28, 0, t, false);
+    }
+  }
+  // flèche(s) de sang sur le mur du fond pour indiquer le virage
+  if (arrow && !S.F) {
+    const z = cz + Wl - 0.02, pulse = 0.75 + 0.25 * Math.sin(t * 8);
+    [["L", -1], ["R", 1]].forEach(([k, d]) => {
+      if (!S[k]) return;
+      addPoly([[0, 1.15, z], [d * 0.5, 1.15, z], [d * 0.5, 1.35, z], [0, 1.35, z]], 200, 10, 20, pulse, 0.05);
+      addPoly([[d * 0.5, 0.95, z], [d * 1.05, 1.25, z], [d * 0.5, 1.55, z]], 200, 10, 20, pulse, 0.05);
+    });
+  }
+}
+
 function drawCorridor(t) {
   torches = [];
-  corridorPiece(0, 0, 0, 1, -1.5, FAR, dist, t, true);
+  const a = prevRoom ? prevRoom.z + WALL : -1.5;
+  const b = junction ? Math.min(FAR, junction.z - WALL) : FAR;
+  if (b > a) corridorPiece(0, 0, 0, 1, a, b, dist, t, true);
+  if (junction && junction.z - WALL < FAR) drawRoom(junction, "B", t, true);
+  if (prevRoom) drawRoom(prevRoom, "F", t, false);
   flushPolys();
 
   // torches murales (après les murs pour que la lueur passe devant)
