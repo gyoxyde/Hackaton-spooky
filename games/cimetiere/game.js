@@ -3,6 +3,7 @@
 // Rendu Three.js chargé depuis le CDN (voir l'importmap de index.html), sons synthétisés en WebAudio.
 import * as THREE from "three";
 import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
+import { makeGhost, makeStalker } from "./monsters.js";
 
 const $ = (id) => document.getElementById(id);
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -251,19 +252,13 @@ function showMsg(text) {
   clearTimeout(msgTimer); msgTimer = setTimeout(() => ($("msg").hidden = true), 3500);
 }
 
-// --- Fantôme -----------------------------------------------------------------
-const ghost = new THREE.Group();
-// pas de lueur propre : dans le noir il se fond dans la nuit, seule la lampe le révèle
-const ghostSheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
-const ghostEyes = new THREE.MeshBasicMaterial({ color: 0xff1020 }); // s'allument quand il est tout près
-{
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), ghostSheet); head.position.y = 1.75;
-  const body = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 24, 1, true), ghostSheet); body.position.y = 1.05;
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), ghostEyes), eyeR = eyeL.clone();
-  eyeL.position.set(-0.16, 1.8, 0.4); eyeR.position.set(0.16, 1.8, 0.4); // le fantôme regarde vers +z
-  ghost.add(head, body, eyeL, eyeR);
-}
-scene.add(ghost);
+// --- Monstre (voir monsters.js) ---------------------------------------------
+// "rodeur" : la créature décharnée (par défaut) · "fantome" : le premier monstre, gardé de côté.
+// Pour essayer l'autre : games/cimetiere/index.html?monstre=fantome
+const MONSTER = new URLSearchParams(location.search).get("monstre") === "fantome" ? "fantome" : "rodeur";
+const monster = (MONSTER === "fantome" ? makeGhost : makeStalker)(THREE);
+const beast = monster.root;
+scene.add(beast);
 
 // --- Sons (WebAudio, aucun fichier) -------------------------------------------
 const Sfx = {
@@ -275,10 +270,10 @@ const Sfx = {
     const c = this.ctx = new AC();
     this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(c.destination);
     // bruit blanc réutilisable
-    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
-    const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    this.noiseBuf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     // vent : bruit filtré dont la fréquence ondule
-    const wind = c.createBufferSource(); wind.buffer = this.noise; wind.loop = true;
+    const wind = c.createBufferSource(); wind.buffer = this.noiseBuf; wind.loop = true;
     const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 400; bp.Q.value = 0.8;
     const lfo = c.createOscillator(), lfoG = c.createGain(); lfo.frequency.value = 0.08; lfoG.gain.value = 250;
     lfo.connect(lfoG).connect(bp.frequency);
@@ -306,9 +301,28 @@ const Sfx = {
   hiss(dur, vol, freq, type = "lowpass") {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; f.type = type; f.frequency.value = freq;
+    s.buffer = this.noiseBuf; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + dur);
+  },
+  // bruit filtré avec attaque réglable : souffles, craquements, raclements
+  noise(dur, vol, freq, { type = "bandpass", q = 1, at = 0, attack = 0.005, slideTo, dest = this.out } = {}) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noiseBuf; s.loop = true;
+    f.type = type; f.Q.value = q; f.frequency.setValueAtTime(freq, t);
+    if (slideTo) f.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + attack); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(dest); s.start(t, Math.random()); s.stop(t + dur + 0.05);
+  },
+  filter(type, freq, dest = this.out, q = 1) {
+    const f = this.ctx.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q; f.connect(dest); return f;
+  },
+  // distorsion (saturation) pour les cris
+  shaper(amount, dest = this.out) {
+    const w = this.ctx.createWaveShaper(), n = 1024, curve = new Float32Array(n);
+    for (let i = 0; i < n; i++) curve[i] = Math.tanh((i / (n - 1) * 2 - 1) * amount);
+    w.curve = curve; w.connect(dest); return w;
   },
   // son 3D : un nœud qui fait venir le son de (x, y, z) dans le cimetière
   at(x, y, z) {
@@ -333,26 +347,19 @@ const Sfx = {
     const d = this.at(v.x, v.y, v.z);
     this.tone(1568, 0.6, "sine", 0.25, null, 0, d); this.tone(2349, 0.5, "sine", 0.15, null, 0.12, d);
   },
-  moan(v) {
-    if (!this.ctx) return;
-    const d = this.at(v.x, v.y + 1.6, v.z);
-    this.tone(rnd(260, 320), 1.8, "sine", 0.5, 150, 0, d); this.tone(rnd(330, 380), 1.5, "triangle", 0.2, 180, 0.15, d);
-  },
+  // voix du monstre (définies dans monsters.js), sans erreur si l'audio n'est pas prêt
+  voice(name, pos) { if (this.ctx && monster.voice[name]) monster.voice[name](this, pos); },
   step(run) { this.hiss(0.09, run ? 0.25 : 0.15, 700); },
   heart() { this.tone(62, 0.18, "sine", 0.6, 40); this.tone(58, 0.16, "sine", 0.45, 38, 0.22); },
   pickup() { this.tone(880, 0.25, "triangle", 0.2, 1320); this.tone(1320, 0.35, "triangle", 0.15, 1760, 0.1); },
   thunder(at) {
     if (!this.ctx) return;
     const c = this.ctx, t = c.currentTime + at, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
-    s.buffer = this.noise; s.loop = true; f.type = "lowpass"; f.frequency.value = 180;
+    s.buffer = this.noiseBuf; s.loop = true; f.type = "lowpass"; f.frequency.value = 180;
     g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.08); g.gain.exponentialRampToValueAtTime(0.001, t + 3);
     s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + 3);
   },
   win() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.6, "triangle", 0.18, null, i * 0.15)); },
-  scream() {
-    [600, 640, 910].forEach((f) => this.tone(f, 1.3, "sawtooth", 0.18, 180));
-    this.hiss(1.3, 0.7, 1200, "highpass");
-  },
 };
 try { Sfx.muted = localStorage.getItem("cimetiere.muted") === "1"; } catch (e) {}
 function syncMute() { $("mute").classList.toggle("off", Sfx.muted); }
@@ -361,7 +368,7 @@ $("mute").onclick = () => { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); $(
 
 // --- État de la partie -------------------------------------------------------
 let state = "menu"; // menu | play | pause | dying | over
-let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, chimeT = 0, moanT = 0, bob = 0;
+let got = 0, elapsed = 0, stamina = 1, battery = 1, dieT = 0, heartT = 0, stepT = 0, chimeT = 0, idleT = 0, spotT = 0, wasLit = false, bob = 0;
 let best = 0;
 try { best = +localStorage.getItem("cimetiere.best") || 0; } catch (e) {}
 const keys = {};
@@ -390,7 +397,8 @@ function reset() {
   batteries.forEach((b) => { const [x, z] = freeSpot(0.6); b.position.set(x, 0.4, z); b.visible = true; });
   // le fantôme apparaît loin du joueur
   const a = Math.random() * Math.PI * 2;
-  ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
+  beast.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
+  monster.reset();
   torchOn = true;
   exitOpen = false; gate.visible = false; gateLight.intensity = 0; $("msg").hidden = true;
   boltWait = rnd(6, 14);
@@ -424,7 +432,7 @@ function end(won) {
 function die() {
   state = "dying"; dieT = 0;
   controls.unlock();
-  Sfx.scream();
+  Sfx.voice("scream");
   $("flash").classList.add("on");
   setTimeout(() => $("flash").classList.remove("on"), 120);
 }
@@ -450,7 +458,7 @@ addEventListener("keyup", (e) => { keys[e.code] = false; });
 addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
 
 // --- Boucle ------------------------------------------------------------------
-const tmp = new THREE.Vector3(), look = new THREE.Vector3(), toGhost = new THREE.Vector3();
+const tmp = new THREE.Vector3(), look = new THREE.Vector3(), toBeast = new THREE.Vector3();
 let last = performance.now();
 
 function update(dt, t) {
@@ -515,20 +523,22 @@ function update(dt, t) {
     if (Math.hypot(gate.position.x - p.x, gate.position.z - p.z) < 1.8) { end(true); return; }
   }
 
-  // fantôme : fonce droit sur le joueur à travers les tombes, de plus en plus vite
-  // pris dans le faisceau de la lampe, il se fige presque et brille
+  // monstre : fonce droit sur le joueur à travers les tombes, de plus en plus vite
+  // pris dans le faisceau de la lampe, il se fige presque
   camera.getWorldDirection(look);
-  toGhost.set(ghost.position.x - p.x, ghost.position.y + 1.3 - p.y, ghost.position.z - p.z);
-  const lit = torchOn && toGhost.length() < 22 && look.angleTo(toGhost) < torch.angle * 0.9;
-  ghostSheet.emissiveIntensity += ((lit ? 1.8 : 0) - ghostSheet.emissiveIntensity) * Math.min(1, dt * 8);
-  tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
+  toBeast.set(beast.position.x - p.x, beast.position.y + monster.center - p.y, beast.position.z - p.z);
+  const lit = torchOn && toBeast.length() < 22 && look.angleTo(toBeast) < torch.angle * 0.9;
+  tmp.set(p.x - beast.position.x, 0, p.z - beast.position.z);
   const dist = tmp.length();
-  setEyes(lit ? 1 : clamp(1.4 - dist / 8, 0, 1)); // dans le noir, les yeux n'apparaissent qu'à moins de 10 m
-  const speed = (GHOST_SPEED + GHOST_BOOST * got) * (lit ? LIT_SLOW : 1);
-  ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
-  if (lit) { ghost.position.x += rnd(-0.03, 0.03); ghost.position.z += rnd(-0.03, 0.03); } // il tremble
-  ghost.position.y = Math.sin(t * 1.7) * 0.15;
-  ghost.lookAt(p.x, ghost.position.y, p.z);
+  const ev = monster.update(dt, t, lit, dist);
+  const speed = (GHOST_SPEED + GHOST_BOOST * got) * (lit ? LIT_SLOW : ev.pace);
+  beast.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
+  beast.lookAt(p.x, beast.position.y, p.z);
+  if (ev.step) Sfx.voice("step", beast.position);
+  if (ev.crack) Sfx.voice("crack", beast.position);
+  spotT -= dt;
+  if (lit && !wasLit && spotT <= 0) { Sfx.voice("spotted", beast.position); spotT = 4; } // la lampe le surprend
+  wasLit = lit;
   if (dist < CATCH && state === "play") die();
 
   // lampe : grésille quand le fantôme approche ou que la batterie est presque vide, cœur qui bat plus vite
@@ -540,7 +550,7 @@ function update(dt, t) {
     if (heartT <= 0) { Sfx.heart(); heartT = 1.3 - fear; }
   }
 
-  // sons 3D : le bonbon le plus proche tinte, le fantôme gémit de temps en temps
+  // sons 3D : le bonbon le plus proche tinte, le monstre respire / gémit
   Sfx.listen(p, look);
   chimeT -= dt;
   if (chimeT <= 0) {
@@ -549,8 +559,8 @@ function update(dt, t) {
     candies.forEach((c) => { const d = !c.userData.taken && c.position.distanceTo(p); if (d && d < nd) { nd = d; near = c; } });
     if (near) Sfx.chime(near.position);
   }
-  moanT -= dt;
-  if (moanT <= 0) { moanT = rnd(4, 8); Sfx.moan(ghost.position); }
+  idleT -= dt;
+  if (idleT <= 0) { idleT = rnd(...monster.voice.idleEvery); if (dist < 35) Sfx.voice("idle", beast.position); }
 
   storm(dt);
   $("stam").firstChild.style.width = stamina * 100 + "%";
@@ -561,16 +571,14 @@ function update(dt, t) {
   $("time").textContent = fmt(elapsed);
 }
 
-function setEyes(k) { ghostEyes.color.setRGB(k, 0.06 * k, 0.12 * k); }
-
 function dying(dt) {
-  setEyes(1); ghostSheet.emissiveIntensity = 1.8;
-  // screamer : le fantôme se colle au visage, la caméra tremble
+  // screamer : le monstre se colle au visage, la caméra tremble
   dieT += dt;
-  camera.getWorldDirection(tmp);
-  ghost.position.copy(camera.position).addScaledVector(tmp, 0.9);
-  ghost.position.y = camera.position.y - 1.75;
-  ghost.lookAt(camera.position.x, ghost.position.y, camera.position.z);
+  monster.scare(dt, dieT);
+  camera.getWorldDirection(tmp); tmp.y = 0; tmp.normalize();
+  beast.position.copy(camera.position).addScaledVector(tmp, 0.55 + monster.face.z);
+  beast.position.y = camera.position.y - monster.face.y;
+  beast.lookAt(camera.position.x, beast.position.y, camera.position.z);
   camera.position.x += rnd(-0.03, 0.03); camera.position.z += rnd(-0.03, 0.03);
   torch.intensity = Math.random() < 0.5 ? TORCH : 0;
   if (dieT > 1.3) end(false);
