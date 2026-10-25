@@ -401,14 +401,14 @@ function start() {
   reset();
   state = "play";
   ["menu", "over", "pause"].forEach((id) => ($(id).hidden = true));
-  $("hud").hidden = $("cross").hidden = false;
+  $("hud").hidden = $("cross").hidden = $("stam").hidden = false;
   lock();
 }
 
 function end(won) {
   state = "over";
   controls.unlock();
-  $("hud").hidden = $("cross").hidden = $("msg").hidden = true;
+  $("hud").hidden = $("cross").hidden = $("msg").hidden = $("stam").hidden = true;
   $("overTitle").textContent = won ? "TU T'EN ES SORTI" : "IL T'A EU";
   $("overTitle").classList.toggle("dead", !won);
   $("overScore").textContent = won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`;
@@ -552,6 +552,7 @@ function update(dt, t) {
 
   storm(dt);
   $("stam").firstChild.style.width = stamina * 100 + "%";
+  $("stam").classList.toggle("low", stamina < 0.25);
   $("batt").firstChild.style.width = battery * 100 + "%";
   $("batt").classList.toggle("low", battery < 0.15);
   elapsed += dt;
