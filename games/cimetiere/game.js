@@ -31,7 +31,7 @@ $("stage").appendChild(renderer.domElement);
 const scene = new THREE.Scene();
 const SKY = 0x05040a;
 scene.background = new THREE.Color(SKY);
-scene.fog = new THREE.FogExp2(SKY, 0.085);
+scene.fog = new THREE.FogExp2(SKY, 0.045);
 
 const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
 scene.add(camera); // nécessaire pour que la lampe torche (enfant de la caméra) soit rendue
@@ -47,13 +47,14 @@ const controls = new PointerLockControls(camera, renderer.domElement);
 function lock() { try { const p = renderer.domElement.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch (e) {} }
 
 // --- Lumières ----------------------------------------------------------------
-scene.add(new THREE.HemisphereLight(0x3a3f66, 0x0a0805, 0.5));
-const moon = new THREE.DirectionalLight(0x7d8cc4, 0.5);
+// nuit très sombre et brume légère : sans lampe on ne voit presque rien, avec on voit loin
+scene.add(new THREE.HemisphereLight(0x3a3f66, 0x0a0805, 0.22));
+const moon = new THREE.DirectionalLight(0x7d8cc4, 0.22);
 moon.position.set(-20, 30, -10);
 scene.add(moon);
 
 // Lampe torche accrochée à la caméra
-const torch = new THREE.SpotLight(0xffe2b8, TORCH, 28, 0.42, 0.55, 1.2);
+const torch = new THREE.SpotLight(0xffe2b8, TORCH, 35, 0.42, 0.55, 1.2);
 torch.position.set(0.25, -0.2, 0);
 torch.castShadow = true;
 torch.shadow.mapSize.set(1024, 1024);
@@ -252,15 +253,15 @@ function showMsg(text) {
 
 // --- Fantôme -----------------------------------------------------------------
 const ghost = new THREE.Group();
-const ghostSheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0.5, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+// pas de lueur propre : dans le noir il se fond dans la nuit, seule la lampe le révèle
+const ghostSheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+const ghostEyes = new THREE.MeshBasicMaterial({ color: 0xff1020 }); // s'allument quand il est tout près
 {
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), ghostSheet); head.position.y = 1.75;
   const body = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 24, 1, true), ghostSheet); body.position.y = 1.05;
-  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1020 });
-  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat), eyeR = eyeL.clone();
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), ghostEyes), eyeR = eyeL.clone();
   eyeL.position.set(-0.16, 1.8, 0.4); eyeR.position.set(0.16, 1.8, 0.4); // le fantôme regarde vers +z
-  const glow = new THREE.PointLight(0xff2030, 2, 6, 1.5); glow.position.set(0, 1.8, 0.8);
-  ghost.add(head, body, eyeL, eyeR, glow);
+  ghost.add(head, body, eyeL, eyeR);
 }
 scene.add(ghost);
 
@@ -519,9 +520,10 @@ function update(dt, t) {
   camera.getWorldDirection(look);
   toGhost.set(ghost.position.x - p.x, ghost.position.y + 1.3 - p.y, ghost.position.z - p.z);
   const lit = torchOn && toGhost.length() < 22 && look.angleTo(toGhost) < torch.angle * 0.9;
-  ghostSheet.emissiveIntensity += ((lit ? 1.8 : 0.5) - ghostSheet.emissiveIntensity) * Math.min(1, dt * 8);
+  ghostSheet.emissiveIntensity += ((lit ? 1.8 : 0) - ghostSheet.emissiveIntensity) * Math.min(1, dt * 8);
   tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
   const dist = tmp.length();
+  setEyes(lit ? 1 : clamp(1.4 - dist / 8, 0, 1)); // dans le noir, les yeux n'apparaissent qu'à moins de 10 m
   const speed = (GHOST_SPEED + GHOST_BOOST * got) * (lit ? LIT_SLOW : 1);
   ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, speed * dt));
   if (lit) { ghost.position.x += rnd(-0.03, 0.03); ghost.position.z += rnd(-0.03, 0.03); } // il tremble
@@ -559,7 +561,10 @@ function update(dt, t) {
   $("time").textContent = fmt(elapsed);
 }
 
+function setEyes(k) { ghostEyes.color.setRGB(k, 0.06 * k, 0.12 * k); }
+
 function dying(dt) {
+  setEyes(1); ghostSheet.emissiveIntensity = 1.8;
   // screamer : le fantôme se colle au visage, la caméra tremble
   dieT += dt;
   camera.getWorldDirection(tmp);
