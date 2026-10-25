@@ -28,7 +28,7 @@ body { background: #000; overflow: hidden; }
 .icon-btn.off { color: #777; text-decoration: line-through; }
 
 .overlay {
-  position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: safe center; overflow-y: auto;
   gap: .9rem; padding: 1rem; background: radial-gradient(ellipse at center, rgba(20, 4, 8, .75), rgba(0, 0, 0, .95) 75%);
 }
 .tape { color: #e03131; font-size: .85rem; letter-spacing: .2em; margin: 0; animation: blink 1.2s steps(1) infinite; }
