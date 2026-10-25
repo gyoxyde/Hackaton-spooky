@@ -1,0 +1,404 @@
+// Le Cimetière : base de jeu 3D à la première personne (Three.js).
+// Ramasse tous les bonbons dans le cimetière pendant qu'un fantôme te poursuit.
+// Rendu Three.js chargé depuis le CDN (voir l'importmap de index.html), sons synthétisés en WebAudio.
+import * as THREE from "three";
+import { PointerLockControls } from "three/addons/controls/PointerLockControls.js";
+
+const $ = (id) => document.getElementById(id);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmt = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+
+// --- Réglages du jeu ---------------------------------------------------------
+const ARENA = 30;            // le terrain va de -ARENA à +ARENA sur x et z
+const EYE = 1.6;             // hauteur des yeux
+const WALK = 3.2, RUN = 5.6; // vitesses du joueur (m/s)
+const CANDIES = 6;           // bonbons à ramasser pour gagner
+const GHOST_SPEED = 1.7, GHOST_BOOST = 0.35; // vitesse du fantôme, + bonus par bonbon ramassé
+const CATCH = 0.9;           // distance à laquelle le fantôme t'attrape
+const TORCH = 55;            // puissance de la lampe torche
+
+// --- Moteur ------------------------------------------------------------------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+$("stage").appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const SKY = 0x05040a;
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.FogExp2(SKY, 0.075);
+
+const camera = new THREE.PerspectiveCamera(70, 1, 0.05, 200);
+scene.add(camera); // nécessaire pour que la lampe torche (enfant de la caméra) soit rendue
+
+function resize() {
+  renderer.setSize(innerWidth, innerHeight);
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+}
+resize(); addEventListener("resize", resize);
+
+const controls = new PointerLockControls(camera, renderer.domElement);
+function lock() { try { const p = renderer.domElement.requestPointerLock(); p && p.catch && p.catch(() => {}); } catch (e) {} }
+
+// --- Lumières ----------------------------------------------------------------
+scene.add(new THREE.HemisphereLight(0x3a3f66, 0x0a0805, 0.5));
+const moon = new THREE.DirectionalLight(0x7d8cc4, 0.5);
+moon.position.set(-20, 30, -10);
+scene.add(moon);
+
+// Lampe torche accrochée à la caméra
+const torch = new THREE.SpotLight(0xffe2b8, TORCH, 28, 0.42, 0.55, 1.2);
+torch.position.set(0.25, -0.2, 0);
+torch.castShadow = true;
+torch.shadow.mapSize.set(1024, 1024);
+torch.shadow.camera.near = 0.2;
+camera.add(torch, torch.target);
+torch.target.position.set(0, -0.3, -5);
+let torchOn = true;
+
+// --- Décor -------------------------------------------------------------------
+const colliders = []; // obstacles circulaires { x, z, r } pour les collisions du joueur
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(ARENA * 4, ARENA * 4),
+  new THREE.MeshStandardMaterial({ color: 0x1c2216, roughness: 1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// Lune
+const moonDisc = new THREE.Mesh(new THREE.SphereGeometry(4, 24, 16), new THREE.MeshBasicMaterial({ color: 0xd8dcff, fog: false }));
+moonDisc.position.set(-60, 45, -90);
+scene.add(moonDisc);
+
+// Grille en fer forgé tout autour du terrain (un seul InstancedMesh pour tous les barreaux)
+{
+  const per = Math.floor(ARENA * 2 / 0.6), n = per * 4;
+  const bars = new THREE.InstancedMesh(new THREE.BoxGeometry(0.06, 2.2, 0.06), new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.6, roughness: 0.5 }), n);
+  const m = new THREE.Matrix4();
+  let k = 0;
+  for (let side = 0; side < 4; side++) for (let i = 0; i < per; i++) {
+    const t = -ARENA + i * 0.6, a = side < 2 ? t : (side === 2 ? -ARENA : ARENA), b = side < 2 ? (side === 0 ? -ARENA : ARENA) : t;
+    m.makeTranslation(a, 1.1, b); bars.setMatrixAt(k++, m);
+  }
+  scene.add(bars);
+}
+
+function free(x, z, r) {
+  if (Math.hypot(x, z) < 5) return false; // garde le point de départ dégagé
+  return colliders.every((c) => Math.hypot(c.x - x, c.z - z) > c.r + r);
+}
+function freeSpot(r) {
+  for (let i = 0; i < 200; i++) {
+    const x = rnd(-ARENA + 2, ARENA - 2), z = rnd(-ARENA + 2, ARENA - 2);
+    if (free(x, z, r)) return [x, z];
+  }
+  return [rnd(-ARENA + 2, ARENA - 2), rnd(-ARENA + 2, ARENA - 2)];
+}
+
+// Pierres tombales et croix
+const stone = new THREE.MeshStandardMaterial({ color: 0x5a5a62, roughness: 0.95 });
+for (let i = 0; i < 70; i++) {
+  const [x, z] = freeSpot(0.9);
+  const g = new THREE.Group();
+  if (Math.random() < 0.7) {
+    const h = rnd(0.8, 1.4);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(0.8, h, 0.2), stone);
+    slab.position.y = h / 2;
+    const top = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.2, 16, 1, false, 0, Math.PI), stone);
+    top.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+    top.position.y = h;
+    g.add(slab, top);
+  } else {
+    const v = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.6, 0.16), stone); v.position.y = 0.8;
+    const hz = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.16, 0.16), stone); hz.position.y = 1.15;
+    g.add(v, hz);
+  }
+  g.position.set(x, 0, z);
+  g.rotation.set(rnd(-0.12, 0.12), rnd(0, Math.PI * 2), rnd(-0.12, 0.12)); // tombes de travers
+  g.traverse((o) => { o.castShadow = o.receiveShadow = true; });
+  scene.add(g);
+  colliders.push({ x, z, r: 0.5 });
+}
+
+// Arbres morts
+const bark = new THREE.MeshStandardMaterial({ color: 0x1a120c, roughness: 1 });
+function branch(parent, len, rad, depth) {
+  const b = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.6, rad, len, 6), bark);
+  b.position.y = len / 2; b.castShadow = true;
+  const pivot = new THREE.Group(); pivot.add(b); parent.add(pivot);
+  if (depth > 0) for (let i = 0; i < 2 + (Math.random() < 0.5); i++) {
+    const tip = new THREE.Group(); tip.position.y = len * rnd(0.6, 1); b.add(tip);
+    tip.position.y -= len / 2; // repère de la branche centré : on remonte depuis le bas
+    tip.rotation.set(rnd(0.4, 0.9), rnd(0, Math.PI * 2), 0, "YXZ");
+    branch(tip, len * 0.65, rad * 0.6, depth - 1);
+  }
+  return pivot;
+}
+for (let i = 0; i < 14; i++) {
+  const [x, z] = freeSpot(1.2);
+  const t = new THREE.Group();
+  branch(t, rnd(2.5, 3.8), 0.22, 3);
+  t.position.set(x, 0, z);
+  scene.add(t);
+  colliders.push({ x, z, r: 0.45 });
+}
+
+// --- Bonbons -----------------------------------------------------------------
+const candies = [];
+const candyGeo = new THREE.SphereGeometry(0.17, 16, 12);
+const wrapGeo = new THREE.ConeGeometry(0.1, 0.18, 8);
+for (let i = 0; i < CANDIES; i++) {
+  const color = [0xff7b00, 0xb3001b, 0x9b5cff][i % 3];
+  const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 1.2 });
+  const g = new THREE.Group();
+  const ball = new THREE.Mesh(candyGeo, mat);
+  const l = new THREE.Mesh(wrapGeo, mat), r = new THREE.Mesh(wrapGeo, mat);
+  l.rotation.z = Math.PI / 2; l.position.x = 0.22;
+  r.rotation.z = -Math.PI / 2; r.position.x = -0.22;
+  g.add(ball, l, r, new THREE.PointLight(color, 3, 5, 1.5));
+  scene.add(g);
+  candies.push(g);
+}
+
+// --- Fantôme -----------------------------------------------------------------
+const ghost = new THREE.Group();
+{
+  const sheet = new THREE.MeshStandardMaterial({ color: 0xdfe6ff, emissive: 0x6a7aa0, emissiveIntensity: 0.5, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.45, 24, 16), sheet); head.position.y = 1.75;
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.75, 1.7, 24, 1, true), sheet); body.position.y = 1.05;
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xff1020 });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.07, 8, 8), eyeMat), eyeR = eyeL.clone();
+  eyeL.position.set(-0.16, 1.8, 0.4); eyeR.position.set(0.16, 1.8, 0.4); // le fantôme regarde vers +z
+  const glow = new THREE.PointLight(0xff2030, 2, 6, 1.5); glow.position.set(0, 1.8, 0.8);
+  ghost.add(head, body, eyeL, eyeR, glow);
+}
+scene.add(ghost);
+
+// --- Sons (WebAudio, aucun fichier) -------------------------------------------
+const Sfx = {
+  ctx: null, out: null, muted: false,
+  init() {
+    if (this.ctx) { this.ctx.resume(); return; }
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;
+    const c = this.ctx = new AC();
+    this.out = c.createGain(); this.out.gain.value = this.muted ? 0 : 1; this.out.connect(c.destination);
+    // bruit blanc réutilisable
+    this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
+    const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    // vent : bruit filtré dont la fréquence ondule
+    const wind = c.createBufferSource(); wind.buffer = this.noise; wind.loop = true;
+    const bp = c.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = 400; bp.Q.value = 0.8;
+    const lfo = c.createOscillator(), lfoG = c.createGain(); lfo.frequency.value = 0.08; lfoG.gain.value = 250;
+    lfo.connect(lfoG).connect(bp.frequency);
+    const wg = c.createGain(); wg.gain.value = 0.12;
+    wind.connect(bp).connect(wg).connect(this.out); wind.start(); lfo.start();
+    // bourdon grave
+    [55, 55.6, 82.4].forEach((f) => {
+      const o = c.createOscillator(), g = c.createGain(); o.frequency.value = f; g.gain.value = 0.035;
+      o.connect(g).connect(this.out); o.start();
+    });
+  },
+  setMuted(m) {
+    this.muted = m;
+    try { localStorage.setItem("cimetiere.muted", m ? "1" : "0"); } catch (e) {}
+    if (this.out) this.out.gain.value = m ? 0 : 1;
+  },
+  tone(freq, dur, type = "sine", vol = 0.2, slideTo, at = 0) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime + at, o = c.createOscillator(), g = c.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g).connect(this.out); o.start(t); o.stop(t + dur);
+  },
+  hiss(dur, vol, freq, type = "lowpass") {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
+    s.buffer = this.noise; f.type = type; f.frequency.value = freq;
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    s.connect(f).connect(g).connect(this.out); s.start(t); s.stop(t + dur);
+  },
+  step(run) { this.hiss(0.09, run ? 0.25 : 0.15, 700); },
+  heart() { this.tone(62, 0.18, "sine", 0.6, 40); this.tone(58, 0.16, "sine", 0.45, 38, 0.22); },
+  pickup() { this.tone(880, 0.25, "triangle", 0.2, 1320); this.tone(1320, 0.35, "triangle", 0.15, 1760, 0.1); },
+  win() { [523, 659, 784, 1046].forEach((f, i) => this.tone(f, 0.6, "triangle", 0.18, null, i * 0.15)); },
+  scream() {
+    [600, 640, 910].forEach((f) => this.tone(f, 1.3, "sawtooth", 0.18, 180));
+    this.hiss(1.3, 0.7, 1200, "highpass");
+  },
+};
+try { Sfx.muted = localStorage.getItem("cimetiere.muted") === "1"; } catch (e) {}
+function syncMute() { $("mute").classList.toggle("off", Sfx.muted); }
+syncMute();
+$("mute").onclick = () => { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); $("mute").blur(); };
+
+// --- État de la partie -------------------------------------------------------
+let state = "menu"; // menu | play | pause | dying | over
+let got = 0, elapsed = 0, stamina = 1, dieT = 0, heartT = 0, stepT = 0, bob = 0;
+let best = 0;
+try { best = +localStorage.getItem("cimetiere.best") || 0; } catch (e) {}
+const keys = {};
+
+function showBest() { $("best1").textContent = $("best2").textContent = best ? fmt(best) : "—"; }
+showBest();
+$("total").textContent = CANDIES;
+
+function reset() {
+  got = 0; elapsed = 0; stamina = 1; dieT = 0;
+  camera.position.set(0, EYE, 0);
+  camera.rotation.set(0, 0, 0);
+  candies.forEach((c) => { const [x, z] = freeSpot(0.6); c.position.set(x, 0.8, z); c.visible = true; });
+  // le fantôme apparaît loin du joueur
+  const a = Math.random() * Math.PI * 2;
+  ghost.position.set(Math.cos(a) * ARENA * 0.8, 0, Math.sin(a) * ARENA * 0.8);
+  torchOn = true;
+  $("got").textContent = 0;
+}
+
+function start() {
+  Sfx.init();
+  reset();
+  state = "play";
+  ["menu", "over", "pause"].forEach((id) => ($(id).hidden = true));
+  $("hud").hidden = $("cross").hidden = false;
+  lock();
+}
+
+function end(won) {
+  state = "over";
+  controls.unlock();
+  $("hud").hidden = $("cross").hidden = true;
+  $("overTitle").textContent = won ? "TU T'EN ES SORTI" : "IL T'A EU";
+  $("overTitle").classList.toggle("dead", !won);
+  $("overScore").textContent = won ? fmt(elapsed) : `${got} / ${CANDIES} 🍬 · ${fmt(elapsed)}`;
+  const record = won && (!best || elapsed < best);
+  if (record) { best = elapsed; try { localStorage.setItem("cimetiere.best", best); } catch (e) {} }
+  $("newbest").hidden = !record;
+  showBest();
+  $("over").hidden = false;
+  if (won) Sfx.win();
+}
+
+function die() {
+  state = "dying"; dieT = 0;
+  controls.unlock();
+  Sfx.scream();
+  $("flash").classList.add("on");
+  setTimeout(() => $("flash").classList.remove("on"), 120);
+}
+
+$("play").onclick = start;
+$("again").onclick = start;
+$("resume").onclick = lock;
+controls.addEventListener("lock", () => {
+  if (state === "pause") { state = "play"; $("pause").hidden = true; }
+});
+controls.addEventListener("unlock", () => {
+  if (state === "play") { state = "pause"; $("pause").hidden = false; }
+});
+
+addEventListener("keydown", (e) => {
+  keys[e.code] = true;
+  const k = e.key.toLowerCase(); // e.key pour M et F : suit la disposition du clavier (AZERTY / QWERTY)
+  if (k === "m") { Sfx.init(); Sfx.setMuted(!Sfx.muted); syncMute(); }
+  if (k === "f" && state === "play") { torchOn = !torchOn; Sfx.tone(1800, 0.04, "square", 0.1); }
+  if (e.code === "Enter" && (state === "menu" || state === "over")) start();
+});
+addEventListener("keyup", (e) => { keys[e.code] = false; });
+addEventListener("blur", () => { for (const k in keys) keys[k] = false; });
+
+// --- Boucle ------------------------------------------------------------------
+const tmp = new THREE.Vector3();
+let last = performance.now();
+
+function update(dt, t) {
+  // déplacement (e.code = touche physique : Z sur AZERTY = KeyW)
+  const fwd = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+  const side = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+  const moving = fwd || side;
+  const running = moving && (keys.ShiftLeft || keys.ShiftRight) && stamina > 0.05;
+  stamina = clamp(stamina + (running ? -0.3 : 0.18) * dt, 0, 1);
+  if (moving) {
+    const sp = (running ? RUN : WALK) * dt / Math.hypot(fwd, side);
+    controls.moveForward(fwd * sp);
+    controls.moveRight(side * sp);
+  }
+  // collisions : on repousse le joueur hors des tombes et des arbres
+  const p = camera.position;
+  for (const c of colliders) {
+    const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = c.r + 0.3;
+    if (d < min && d > 0) { p.x = c.x + dx / d * min; p.z = c.z + dz / d * min; }
+  }
+  p.x = clamp(p.x, -ARENA + 0.5, ARENA - 0.5);
+  p.z = clamp(p.z, -ARENA + 0.5, ARENA - 0.5);
+
+  // balancement de la tête + bruits de pas
+  if (moving) {
+    bob += dt * (running ? 13 : 9);
+    stepT -= dt;
+    if (stepT <= 0) { Sfx.step(running); stepT = running ? 0.3 : 0.45; }
+  }
+  p.y = EYE + Math.sin(bob) * 0.05;
+
+  // bonbons : ils flottent, tournent, et se ramassent en passant dessus
+  candies.forEach((c, i) => {
+    if (!c.visible) return;
+    c.position.y = 0.8 + Math.sin(t * 2 + i) * 0.12;
+    c.rotation.y += dt * 1.5;
+    if (Math.hypot(c.position.x - p.x, c.position.z - p.z) < 1) {
+      c.visible = false; got++;
+      $("got").textContent = got;
+      Sfx.pickup();
+      if (got === CANDIES) end(true);
+    }
+  });
+
+  // fantôme : fonce droit sur le joueur à travers les tombes, de plus en plus vite
+  tmp.set(p.x - ghost.position.x, 0, p.z - ghost.position.z);
+  const dist = tmp.length();
+  ghost.position.addScaledVector(tmp.normalize(), Math.min(dist, (GHOST_SPEED + GHOST_BOOST * got) * dt));
+  ghost.position.y = Math.sin(t * 1.7) * 0.15;
+  ghost.lookAt(p.x, ghost.position.y, p.z);
+  if (dist < CATCH && state === "play") die();
+
+  // lampe : grésille quand le fantôme approche, cœur qui bat plus vite
+  const fear = clamp(1 - dist / 18, 0, 1);
+  torch.intensity = torchOn ? TORCH * (fear > 0.5 && Math.random() < fear * 0.25 ? 0.15 : 1) : 0;
+  if (fear > 0) {
+    heartT -= dt;
+    if (heartT <= 0) { Sfx.heart(); heartT = 1.3 - fear; }
+  }
+
+  $("stam").firstChild.style.width = stamina * 100 + "%";
+  elapsed += dt;
+  $("time").textContent = fmt(elapsed);
+}
+
+function dying(dt) {
+  // screamer : le fantôme se colle au visage, la caméra tremble
+  dieT += dt;
+  camera.getWorldDirection(tmp);
+  ghost.position.copy(camera.position).addScaledVector(tmp, 0.9);
+  ghost.position.y = camera.position.y - 1.75;
+  ghost.lookAt(camera.position.x, ghost.position.y, camera.position.z);
+  camera.position.x += rnd(-0.03, 0.03); camera.position.z += rnd(-0.03, 0.03);
+  torch.intensity = Math.random() < 0.5 ? TORCH : 0;
+  if (dieT > 1.3) end(false);
+}
+
+function loop(now) {
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  if (state === "play") update(dt, now / 1000);
+  else if (state === "dying") dying(dt);
+  else if (state === "menu") { camera.rotation.y += dt * 0.05; } // lent panoramique derrière le menu
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+reset();
+requestAnimationFrame(loop);
