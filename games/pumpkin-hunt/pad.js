@@ -5,7 +5,7 @@ let token;
 try { token = sessionStorage.getItem("liveordie.token"); } catch (e) {}
 if (!token) { token = Math.random().toString(36).slice(2) + Date.now().toString(36); try { sessionStorage.setItem("liveordie.token", token); } catch (e) {} }
 
-let peer, conn, ph = "lobby", wasAlive = true, gone = false, retry = 0;
+let peer, conn, ph = "lobby", wasAlive = true, gone = false, retry = 0, tries = 0;
 let ix = 0, iy = 0, sentAt = 0;
 const vib = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
 const show = (id, on) => { $(id).hidden = !on; };
@@ -18,16 +18,33 @@ function setMsg(html, withBtn) {
 
 function connect() {
   if (!room) { setMsg("<h2>SALLE INTROUVABLE</h2><p class='small'>Scanne le QR code affiché sur l'écran.</p>"); return; }
-  peer = new Peer();
+  peer = new Peer(PEER_OPTS);
   peer.on("open", () => link());
-  peer.on("error", () => { if (!conn || !conn.open) setMsg("<h2>SALLE INTROUVABLE</h2><p class='small'>Vérifie que la partie est ouverte sur l'ordinateur.</p>", true); });
+  peer.on("error", (e) => {
+    if (conn && conn.open) return;
+    if (e && e.type === "peer-unavailable") setMsg("<h2>SALLE INTROUVABLE</h2><p class='small'>Vérifie que la partie est ouverte sur l'ordinateur, puis rescanne le QR code.</p>", true);
+    else setMsg("<h2>ERREUR RÉSEAU</h2><p class='small'>" + ((e && e.type) || "inconnue") + "</p>", true);
+  });
   peer.on("disconnected", () => { try { peer.reconnect(); } catch (e) {} });
 }
 function link() {
-  conn = peer.connect("liveordie-" + room, { reliable: false });
-  conn.on("open", () => { retry = 0; show("msg", false); conn.send({ type: "join", token }); });
-  conn.on("data", onData);
-  conn.on("close", () => { if (gone) return; setMsg("<h2>DÉCONNECTÉ</h2><p class='small'>Reconnexion...</p>"); if (retry++ < 15) setTimeout(() => { if (peer && !peer.destroyed) link(); }, 2000); else setMsg("<h2>DÉCONNECTÉ</h2>", true); });
+  if (conn) { try { conn.close(); } catch (e) {} }
+  const c = conn = peer.connect("liveordie-" + room, { reliable: false });
+  let opened = false;
+  const giveUp = setTimeout(() => {
+    if (opened || conn !== c) return;
+    try { c.close(); } catch (e) {}
+    if (++tries < 4) { setMsg("<h2>CONNEXION...</h2><p class='small'>Essai " + (tries + 1) + " sur 4</p>"); link(); }
+    else setMsg("<h2>IMPOSSIBLE DE JOINDRE L'ORDINATEUR</h2><p class='small'>Désactive le VPN, mets le téléphone sur le même wifi que l'ordinateur (ou en 4G), puis réessaie.</p>", true);
+  }, 8000);
+  c.on("open", () => { opened = true; clearTimeout(giveUp); tries = 0; retry = 0; show("msg", false); c.send({ type: "join", token }); });
+  c.on("data", onData);
+  c.on("close", () => {
+    if (gone || conn !== c || !opened) return;
+    setMsg("<h2>DÉCONNECTÉ</h2><p class='small'>Reconnexion...</p>");
+    if (retry++ < 15) setTimeout(() => { if (peer && !peer.destroyed && conn === c) link(); }, 2000);
+    else setMsg("<h2>DÉCONNECTÉ</h2>", true);
+  });
 }
 
 function setColor(c) { document.documentElement.style.setProperty("--pc", c); }

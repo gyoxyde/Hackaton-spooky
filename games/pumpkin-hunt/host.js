@@ -2,7 +2,9 @@
 const { W, H, COLORS, DOOR, GAS_R, JAW_R, ELEC_W, ELEC_H } = Hunt;
 const $ = (id) => document.getElementById(id);
 const code = Math.random().toString(36).slice(2, 6).toUpperCase();
-const peer = new Peer("liveordie-" + code);
+const peer = new Peer("liveordie-" + code, PEER_OPTS);
+peer.on("disconnected", () => { try { peer.reconnect(); } catch (e) {} });
+peer.on("error", (e) => console.warn("PeerJS", e && e.type));
 const registry = {};       // jeton -> joueur
 const byPeer = {};         // peerId -> joueur
 let phase = "lobby";       // lobby | countdown | play | over
